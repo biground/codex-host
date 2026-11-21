@@ -13,6 +13,7 @@ import {
   type DshWebBackend,
   type OfficeToPdfRequest,
   type OfficeToPdfResult,
+  type WebAccessExtensionHost,
   type WebPluginRuntime,
   type WebPluginRuntimeOptions,
 } from "@codexhost/dsh-web-backend";
@@ -25,7 +26,8 @@ export {
   type WebPluginRuntime,
 } from "@codexhost/dsh-web-backend";
 
-import type { StreamSink } from "./transport.ts";
+import type { RequestAuth } from "./auth.ts";
+import { RpcError, type StreamSink } from "./transport.ts";
 
 export interface DshWebServicesOptions {
   /** Release-only Office engine preparation, independent of request cancellation. */
@@ -41,6 +43,8 @@ export interface DshWebServicesOptions {
     sessionId: string,
     signal?: AbortSignal,
   ) => Promise<string | undefined>;
+  /** Optional CodexHost access-policy extension port exposed to trusted Web plugins. */
+  readonly codexhostAccess?: WebAccessExtensionHost;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -91,6 +95,12 @@ export class DshWebServices {
     request: IncomingMessage,
     body: string,
     response: ServerResponse,
+    auth?: RequestAuth,
+    authorize?: (
+      method: string,
+      args: Record<string, unknown>,
+      auth: RequestAuth | undefined,
+    ) => Promise<void> | void,
   ): Promise<boolean> {
     let parsed: unknown;
     try {
@@ -100,6 +110,36 @@ export class DshWebServices {
     }
     const method = isPlainObject(parsed) ? parsed.method : undefined;
     if (typeof method !== "string" || !this.backend.handles(method)) return false;
+    if (authorize !== undefined) {
+      const payload =
+        isPlainObject(parsed) && isPlainObject(parsed.payload) ? parsed.payload : undefined;
+      const rawArgs = payload?.args;
+      const args = isPlainObject(rawArgs) ? rawArgs : {};
+      try {
+        await authorize(method, args, auth);
+      } catch (error) {
+        const failure =
+          error instanceof RpcError
+            ? { code: error.code, message: error.message, details: error.details }
+            : {
+                code: "auth/forbidden",
+                message: error instanceof Error ? error.message : "Access denied",
+                details: {},
+              };
+        const reply = JSON.stringify({
+          type: "server-response",
+          rpcId: isPlainObject(parsed) && typeof parsed.rpcId === "string" ? parsed.rpcId : "",
+          result: { ok: false, error: failure },
+        });
+        response
+          .writeHead(200, {
+            "content-type": "application/json; charset=utf-8",
+            "cache-control": "no-store",
+          })
+          .end(reply);
+        return true;
+      }
+    }
     // A browser that navigates away must cancel the DSH read or conversion it
     // started instead of leaving it running to completion.
     const lifetime = new AbortController();

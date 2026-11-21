@@ -20,6 +20,8 @@ export interface ChPushNotificationOptions {
   sessionId?: (threadId: string) => string;
   /** Maps a Host roomId to the client-facing room ID (e.g. remoteGroupRoomId for Peers). */
   roomId?: (roomId: string) => string;
+  /** Optional scoped-access filter controlling whether a push owner may receive a notification. */
+  canDeliver?: (owner: string | undefined, cwd: string | undefined) => boolean;
 }
 
 /** Push follows the shared Host, not browser history subscriptions. Only terminal
@@ -30,6 +32,9 @@ export class ChPushNotifications {
   private readonly hasOnlineListeners: () => boolean;
   private readonly mapSessionId: (threadId: string) => string;
   private readonly mapRoomId: (roomId: string) => string;
+  private readonly canDeliver:
+    | ((owner: string | undefined, cwd: string | undefined) => boolean)
+    | undefined;
   private readonly reads = new Map<string, Promise<void>>();
   private readonly delivered = new Set<string>();
   private epoch: string | undefined;
@@ -48,6 +53,7 @@ export class ChPushNotifications {
       options.hasListeners ?? (options.onNotification ? () => true : () => false);
     this.mapSessionId = options.sessionId ?? ((threadId) => threadId);
     this.mapRoomId = options.roomId ?? ((roomId) => roomId);
+    this.canDeliver = options.canDeliver;
     this.unsubscribe = host.subscribe((event) => this.receive(event));
   }
 
@@ -191,7 +197,11 @@ export class ChPushNotifications {
         }
       }
       if (this.push.subscriptionCount > 0) {
-        await this.push.notify(fullMessage);
+        const canDeliver = this.canDeliver;
+        await this.push.notify(
+          fullMessage,
+          canDeliver ? (owner) => canDeliver(owner, snapshot.thread.cwd) : undefined,
+        );
       }
     }
   }

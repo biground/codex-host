@@ -60,6 +60,8 @@ import {
 import { UI_EXTENSION_PAGE } from "./ui-extension-page.ts";
 import { WebUiExtensions } from "./ui-extensions.ts";
 import { AccessTokenStore } from "./access-tokens.ts";
+import { WebAccessPolicyRegistry } from "./access-policy.ts";
+import { WebAccessEnforcer } from "./access-enforcer.ts";
 import { SWITCH_TOKEN_SCRIPT } from "./auth-page.ts";
 import { AccessAuth, CredentialConnections, LOCAL_CREDENTIAL, type RequestAuth } from "./auth.ts";
 import {
@@ -351,8 +353,9 @@ const accessTokens =
   values["no-auth"] === true
     ? undefined
     : new AccessTokenStore(data, values.token === undefined ? {} : { token: values.token });
+const accessPolicies = new WebAccessPolicyRegistry();
 const connections = new CredentialConnections();
-const auth = accessTokens && new AccessAuth(accessTokens, trust, connections);
+const auth = accessTokens && new AccessAuth(accessTokens, trust, connections, accessPolicies);
 const stateVector = new StateVectorTracker();
 const rpc = new RpcRegistry(stateVector);
 const streams = new StreamRegistry();
@@ -437,6 +440,29 @@ const sessions = new ChSessions(
   sharedWorkspaceSearchCache,
   (path) => listWorkspaceFileApplications(launcher, path),
 );
+const accessEnforcer = new WebAccessEnforcer(accessPolicies, sessions, workspaces);
+workspaces.setAccessFilter({
+  isWorkspaceAllowed: (requestAuth, workspace) =>
+    accessEnforcer.isWorkspaceAllowed(requestAuth, workspace),
+  isSessionAllowed: (requestAuth, sessionId) =>
+    accessEnforcer.isSessionAllowedSync(requestAuth, sessionId),
+});
+sessions.setAccessFilter({
+  isSessionAllowed: (requestAuth, sessionId) =>
+    accessEnforcer.isSessionAllowedSync(requestAuth, sessionId),
+});
+events.setAccessFilter({
+  canDeliverEvent: (requestAuth, event, args) =>
+    accessEnforcer.canDeliverEvent(requestAuth, event, args),
+  canDeliverWaterfall: (requestAuth, agentId) =>
+    accessEnforcer.canDeliverWaterfall(requestAuth, agentId),
+});
+rpc.setAccessGuard((method, args, context, next) =>
+  accessEnforcer.guardRpc(method, args, context, next),
+);
+streams.setAccessGuard((endpoint, args, sink, next) =>
+  accessEnforcer.guardStream(endpoint, args, sink, next),
+);
 // The right Sidebar's DSH backend runs in this process; a failure disables the
 // panel without taking Web down.
 const dsh = await DshWebServices.open({
@@ -444,6 +470,33 @@ const dsh = await DshWebServices.open({
   threadWorkspace: (id) => sessions.terminalWorkspaceRoot(id),
   fileWorkspace: (id) => sessions.fileWorkspaceRoot(id),
   ensureFileWorkspace: (id, signal) => sessions.ensureLocalWorkspaceRoot(id, signal),
+  codexhostAccess: {
+    authEnabled: accessTokens !== undefined,
+    dataDirectory: dataRoot,
+    registerProvider: (provider) => accessPolicies.registerProvider(provider),
+    revokeCredential: (credentialId) => accessPolicies.revokeCredential(credentialId),
+    getRequestAuth: (request) => accessPolicies.getRequestAuth(request),
+    listProjects: () => sessions.listKnownProjects(),
+    listModels: async () => {
+      try {
+        const catalog = await sessions.catalog.models();
+        return catalog.groups.map((group) => ({
+          id: group.id,
+          name: group.name,
+          models: group.models.map((model) => ({
+            id: model.id,
+            name: model.name,
+            ...(model.description !== undefined ? { description: model.description } : {}),
+            ...(model.fastModel !== undefined ? { fastModel: model.fastModel } : {}),
+            ...(model.ultrafastModel !== undefined ? { ultrafastModel: model.ultrafastModel } : {}),
+          })),
+        }));
+      } catch {
+        return [];
+      }
+    },
+    getNetworkUrls: async () => (await readNetworkAccess()).networkUrls,
+  },
   ...(RELEASE_WEB
     ? {
         ensureOfficeEngine: createOfficeEngine(
@@ -463,11 +516,14 @@ const settings = new Settings(data, events);
 const push = new PushNotifier(data);
 const downloadTickets = new WorkspaceDownloadTickets();
 if (accessTokens !== undefined) {
-  push.retainOwners((owner) => owner === LOCAL_CREDENTIAL || accessTokens.has(owner));
   accessTokens.onRevoked((id) => {
     connections.revoke(id);
     push.dropOwner(id);
     downloadTickets.revokeOwner(id);
+  });
+  accessPolicies.onRevoked((id) => {
+    connections.revoke(id);
+    push.dropOwner(id);
   });
 }
 const broadcastNotification = (message: PushMessage): void => {
@@ -478,6 +534,7 @@ const pushNotifications = chHost.realtime
   ? new ChPushNotifications(chHost.realtime, push, {
       onNotification: broadcastNotification,
       hasListeners: hasNotificationListeners,
+      canDeliver: (owner, cwd) => accessEnforcer.canDeliverPush(owner, cwd),
     })
   : undefined;
 const devWebUi = resolveDevWebUi(values["dev-web-ui"], process.env[DEV_WEB_UI_ENV], RELEASE_WEB);
@@ -570,6 +627,11 @@ if (!values["safe-mode"]) {
     );
     console.warn("[extensions] using built-in UI; manage extensions at /extensions");
   }
+}
+if (accessTokens !== undefined) {
+  push.retainOwners(
+    (owner) => owner === LOCAL_CREDENTIAL || accessTokens.has(owner) || accessPolicies.has(owner),
+  );
 }
 const shellReload = devWebUi === undefined ? undefined : new WebShellReload(assets);
 
@@ -1022,13 +1084,26 @@ const server = createWebServer((request, response) => {
       pathname === "/api/workspace-file/download" &&
       (request.method === "GET" || request.method === "HEAD")
     ) {
+      const requestUrl = new URL(url, "http://localhost");
+      const sessionId = requestUrl.searchParams.get("sessionId") ?? "";
+      const downloadAccess = await accessEnforcer.authorizeWorkspaceDownload(
+        requestAuth,
+        sessionId,
+      );
+      if (!downloadAccess.allowed) {
+        response.writeHead(403, { "content-type": "text/plain" }).end("access denied");
+        return;
+      }
       await downloadWorkspaceFile(
         request,
         response,
-        new URL(url, "http://localhost"),
+        requestUrl,
         (id) => resolveLocalWorkspaceRoot(response, id),
         undefined,
-        remoteWorkspaceFiles,
+        requestAuth?.scope === "scoped" ? undefined : remoteWorkspaceFiles,
+        downloadAccess.allowedRoots !== undefined
+          ? { allowedRoots: downloadAccess.allowedRoots }
+          : undefined,
       );
       return;
     }
@@ -1047,6 +1122,10 @@ const server = createWebServer((request, response) => {
         response
           .writeHead(400, { "Cache-Control": "private, no-store" })
           .end(request.method === "HEAD" ? undefined : "missing path");
+        return;
+      }
+      if (!accessEnforcer.authorizeLocalImageFile(requestAuth, path)) {
+        response.writeHead(403).end(request.method === "HEAD" ? undefined : "access denied");
         return;
       }
       try {
@@ -1078,6 +1157,7 @@ const server = createWebServer((request, response) => {
       pathname === REMOTE_PEER_FILE_PROXY_PATH &&
       (request.method === "GET" || request.method === "HEAD")
     ) {
+      if (accessEnforcer.rejectScopedHttp(requestAuth, response)) return;
       await remoteSessions.servePeerFile(request, response);
       return;
     }
@@ -1086,6 +1166,7 @@ const server = createWebServer((request, response) => {
         response.writeHead(401).end();
         return;
       }
+      if (accessEnforcer.rejectScopedHttp(requestAuth, response)) return;
       if (!trust.sameOrigin(request)) {
         response.writeHead(403).end();
         return;
@@ -1216,6 +1297,7 @@ const server = createWebServer((request, response) => {
       return;
     }
     if (pathname.startsWith("/api/ch/v1/")) {
+      if (accessEnforcer.rejectScopedHttp(requestAuth, response)) return;
       if (!trust.sameOrigin(request)) {
         response
           .writeHead(403, { "content-type": "text/plain" })
@@ -1237,6 +1319,7 @@ const server = createWebServer((request, response) => {
         return;
       }
       if (pathname === DESKTOP_SCREENSHOT_PATH) {
+        if (accessEnforcer.rejectScopedHttp(requestAuth, response)) return;
         await desktopScreenshots.serve(request, response);
         return;
       }
@@ -1254,11 +1337,25 @@ const server = createWebServer((request, response) => {
         return;
       }
       if (pathname === "/api/voice/transcribe") {
+        if (accessEnforcer.rejectScopedHttp(requestAuth, response)) return;
         await serveVoiceTranscription(chHost, dataRoot, request, response);
         return;
       }
       if (pathname === "/api/session/uploadFileBinary") {
-        await serveFileUpload(sessions, request, response, trust.isRelay(request), remoteSessions);
+        const uploadSessionId =
+          new URL(url, "http://localhost").searchParams.get("sessionId") ?? "";
+        if (!(await accessEnforcer.authorizeBinaryUpload(requestAuth, uploadSessionId))) {
+          request.resume();
+          response.writeHead(403, { "content-type": "text/plain" }).end("access denied");
+          return;
+        }
+        await serveFileUpload(
+          sessions,
+          request,
+          response,
+          trust.isRelay(request),
+          requestAuth?.scope === "scoped" ? undefined : remoteSessions,
+        );
         return;
       }
       if (pathname === "/api/codexhost/roles/avatar") {
@@ -1278,15 +1375,30 @@ const server = createWebServer((request, response) => {
           (id) => resolveLocalWorkspaceRoot(response, id),
           downloadTickets,
           requestAuth?.credential,
-          remoteWorkspaceFiles,
+          requestAuth?.scope === "scoped" ? undefined : remoteWorkspaceFiles,
           request,
+          (sessionId) => accessEnforcer.authorizeWorkspaceDownload(requestAuth, sessionId),
         );
         return;
       }
       const body = await readBody(request, response);
       if (body === undefined) return;
-      if (await remoteWorkspaceFiles.handleApiRequest(request, body, response)) return;
-      if (dsh && (await dsh.handleApiRequest(request, body, response))) return;
+      if (
+        requestAuth?.scope !== "scoped" &&
+        (await remoteWorkspaceFiles.handleApiRequest(request, body, response))
+      )
+        return;
+      if (
+        dsh &&
+        (await dsh.handleApiRequest(
+          request,
+          body,
+          response,
+          requestAuth,
+          (method, args, authInfo) => accessEnforcer.authorizeDsh(method, args, authInfo),
+        ))
+      )
+        return;
       let listTiming: SessionListTiming | undefined;
       let listOk = false;
       const rpcAbort = new AbortController();
@@ -1339,6 +1451,7 @@ const server = createWebServer((request, response) => {
       return;
     }
     if (pathname === "/extensions") {
+      if (accessEnforcer.rejectScopedHttp(requestAuth, response)) return;
       await send(request, response, {
         contentType: "text/html; charset=utf-8",
         body: Buffer.from(UI_EXTENSION_PAGE),
@@ -1532,16 +1645,19 @@ server.on("upgrade", (request, socket, head) => {
     peerPortForwardServer.upgrade(request, socket, head, auth);
     return;
   }
-  const upgradeCredential = auth?.admitUpgrade(request, socket);
-  if (auth !== undefined && upgradeCredential === undefined) return;
+  let upgradeAuth: RequestAuth | undefined;
+  if (auth !== undefined) {
+    upgradeAuth = auth.admitUpgrade(request, socket);
+    if (upgradeAuth === undefined) return;
+  }
   const upgradeLocal =
     auth === undefined
       ? isLocalConnection(request)
-      : upgradeCredential === LOCAL_CREDENTIAL && isLocalConnection(request);
+      : upgradeAuth?.credential === LOCAL_CREDENTIAL && isLocalConnection(request);
   if (path === "/api/remote.mux") {
     webTelemetry.observeAuthenticatedUpgrade(request, trust, relay.access.kind);
     wss.handleUpgrade(request, socket, head, (ws) =>
-      streams.attach(ws, trust.isRelay(request), upgradeLocal),
+      streams.attach(ws, trust.isRelay(request), upgradeLocal, upgradeAuth),
     );
   } else {
     void (pluginRuntime?.upgrade(request, socket, head) ?? Promise.resolve(false))
