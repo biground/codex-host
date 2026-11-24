@@ -18,7 +18,7 @@ import {
   type ThreadReference,
 } from "@deepseek-ai/dsh-client-ui-conversation/thread-reference";
 
-import { buildThreadTree, type ThreadTreeInfo } from "./thread-tree.ts";
+import { buildThreadTree, type ThreadTreeInfo, type ThreadTreeNode } from "./thread-tree.ts";
 
 /** Watching summary projected by the shared Host while a Thread awaits children or background tasks. */
 export interface SessionWatchingState {
@@ -66,8 +66,13 @@ export function owningGroupKey(workspaces: readonly WorkspaceView[], sessionId: 
 export type SessionPendingInteractionStatus = "approval" | "plan-review" | "question";
 export type SessionStatuses = SessionStatusSnapshot;
 
-function mainSessionId(list: SessionListState): SessionId | undefined {
-  return Object.values(list.byId).find((session) => (session.retainedBy.mainView ?? 0) > 0)?.id;
+export function mainSessionId(list: SessionListState): SessionId | undefined {
+  for (const key in list.byId) {
+    if (!Object.hasOwn(list.byId, key)) continue;
+    const session = list.byId[key as SessionId];
+    if (session !== undefined && (session.retainedBy.mainView ?? 0) > 0) return session.id;
+  }
+  return undefined;
 }
 
 /** One Session row, with optional display-tree lineage in sidebar lists. */
@@ -524,6 +529,37 @@ export function threadTreeParentOf(
   return host === parentHost ? parentId : null;
 }
 
+/** Minimal display-tree node for structure/order consumers that do not render row presentation. */
+export interface ThreadStructureNode {
+  id: SessionId;
+  updatedAt: number;
+  running: boolean;
+  completed: boolean;
+  tree?: ThreadTreeInfo<ThreadStructureNode>;
+}
+
+/** Build display-tree lineage without deriving row presentation (references, titles, statuses). */
+export function deriveThreadStructure(
+  list: SessionListState,
+  rowState: SessionRowState,
+): ThreadTreeNode<ThreadStructureNode>[] {
+  const rows = visibleSessionIds(
+    list,
+    rowState.archivedSessionIds,
+    rowState.archivedFilter,
+  ).flatMap((id) => {
+    const summary = list.byId[id];
+    return summary === undefined
+      ? []
+      : [{ id: summary.id, updatedAt: summary.updatedAt, running: false, completed: false }];
+  });
+  return buildThreadTree(rows, (row) => {
+    if (rowState.sectionedSessionIds?.has(row.id)) return null;
+    const summary = list.byId[row.id];
+    return summary === undefined ? null : threadTreeParentOf(summary, list);
+  });
+}
+
 /** Build once across Workspaces so children follow their root's group. */
 export function deriveThreadForest(
   list: SessionListState,
@@ -561,6 +597,7 @@ export function deriveThreadForest(
  * @param rowState - registry-global pin and archive sets plus the archived filter.
  * @param statuses - unified UI status by Session.
  * @param view - local expansion arrays.
+ * @param precomputedRoots - optional precomputed display-tree roots shared across sidebar sections.
  * @returns group sections in render order.
  */
 export function deriveGroups(
@@ -667,6 +704,7 @@ export function visibleSessionIds(
  * @param sessionIds - complete account members in the selected order, including hidden archives.
  * @param rowState - registry-global pin and archive sets plus the archived filter.
  * @param statuses - unified UI status by Session.
+ * @param precomputedRoots - optional precomputed display-tree roots shared across sidebar sections.
  * @returns flat rows in sectioned order with current status indicators.
  */
 export function deriveFlat(

@@ -2,11 +2,12 @@
 import type { SessionListState } from "@deepseek-ai/dsh-api-session-controller/client";
 import { SessionId } from "@deepseek-ai/dsh-session/types";
 import {
-  deriveThreadForest,
+  deriveThreadStructure,
   sessionMemberIds,
   visibleSessionIds,
   type SessionNode,
   type SessionRowState,
+  type ThreadStructureNode,
 } from "./tree.ts";
 
 export interface ThreadTreeOrder {
@@ -19,9 +20,9 @@ export interface ThreadTreeOrder {
 export function threadTreeOrderSource(
   list: SessionListState,
   rowState: SessionRowState,
-  precomputedForest?: readonly SessionNode[],
+  precomputedForest?: readonly (SessionNode | ThreadStructureNode)[],
 ): ThreadTreeOrder {
-  const roots = precomputedForest ?? deriveThreadForest(list, rowState, new Map());
+  const roots = precomputedForest ?? deriveThreadStructure(list, rowState);
   // Invisible members retain saved slots without parenting any visible row.
   const visible = new Set(
     visibleSessionIds(list, rowState.archivedSessionIds, rowState.archivedFilter),

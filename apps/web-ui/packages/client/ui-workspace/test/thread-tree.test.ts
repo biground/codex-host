@@ -12,6 +12,8 @@ import {
   deriveGroups,
   deriveSearchResults,
   deriveThreadForest,
+  deriveThreadStructure,
+  mainSessionId,
   orderByRecency,
   reconcileManualOrder,
   threadTreeParentOf,
@@ -638,4 +640,36 @@ it("collects delete candidates in leaf-first order including archived children w
     { id: id("child"), title: "child", running: false },
     { id: id("archived-child"), title: "archived-child", running: false },
   ]);
+});
+
+it("matches full forest lineage with deriveThreadStructure and reuses structure in threadTreeOrderSource", () => {
+  const main = { ...row("root", null, 1), retainedBy: { mainView: 1 } };
+  const child = row("child", "root", 8);
+  const grand = row("grand", "child", 12);
+  const pinned = row("pinned", null, 3);
+  const list = catalog(main, child, grand, pinned);
+  const rowState: SessionRowState = {
+    ...state,
+    pinnedSessionIds: [id("pinned")],
+  };
+  const forest = deriveThreadForest(list, rowState, new Map());
+  const structure = deriveThreadStructure(list, rowState);
+
+  assert.equal(mainSessionId(list), id("root"));
+  assert.deepEqual(
+    structure.map((node) => ({
+      id: node.id,
+      descendants: node.tree.descendantIds,
+      updatedAt: node.tree.updatedAt,
+    })),
+    forest.map((node) => ({
+      id: node.id,
+      descendants: node.tree?.descendantIds ?? [],
+      updatedAt: node.tree?.updatedAt ?? node.updatedAt,
+    })),
+  );
+  assert.deepEqual(
+    threadTreeOrderSource(list, rowState, structure),
+    threadTreeOrderSource(list, rowState, forest),
+  );
 });

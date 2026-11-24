@@ -11,15 +11,20 @@ import {
 } from "react";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import type { WorkspaceBrowserProps } from "../contract/slots.ts";
-import { deriveThreadForest, type SessionNode } from "../tree.ts";
+import {
+  deriveThreadStructure,
+  mainSessionId,
+  type SessionNode,
+  type ThreadStructureNode,
+} from "../tree.ts";
 import { visibleThreadRows } from "../thread-tree.ts";
 import { hasExplicitTreeStyle, type ThreadTreeCollapseStyle } from "../workspace-preferences.ts";
 
 const EMPTY_EXPANSION: Readonly<Record<string, boolean>> = {};
-const EMPTY_FOREST: readonly SessionNode[] = [];
+const EMPTY_FOREST: readonly ThreadStructureNode[] = [];
 const ThreadTreeContext = createContext<{
   t: WorkspaceBrowserProps["t"];
-  forest: readonly SessionNode[];
+  forest: readonly ThreadStructureNode[];
   expansion: Readonly<Record<string, boolean>>;
   rows: (roots: readonly SessionNode[]) => SessionNode[];
   toggle: (id: string, expanded: boolean, occurrence?: string) => void;
@@ -82,30 +87,26 @@ export function ThreadTreeViewProvider({
   const archivedFilter = useStore((state) => state.archivedFilter ?? "default");
   const forest = useMemo(
     () =>
-      deriveThreadForest(
-        list,
-        {
-          pinnedSessionIds,
-          archivedSessionIds,
-          archivedFilter,
-          ...(archivedFilter === "only" || !threadSections?.length
-            ? {}
-            : {
-                sectionedSessionIds: new Set(
-                  threadSections.flatMap((section) => section.threadIds),
-                ),
-              }),
-        },
-        new Map(),
-      ),
+      deriveThreadStructure(list, {
+        pinnedSessionIds,
+        archivedSessionIds,
+        archivedFilter,
+        ...(archivedFilter === "only" || !threadSections?.length
+          ? {}
+          : {
+              sectionedSessionIds: new Set(threadSections.flatMap((section) => section.threadIds)),
+            }),
+      }),
     [list, pinnedSessionIds, archivedSessionIds, archivedFilter, threadSections],
   );
   const targets = useMemo(() => {
-    const result = new Map<SessionId, { root: SessionNode; ancestors: string[] }>();
+    const result = new Map<SessionId, { rootId: SessionId; ancestors: string[] }>();
     for (const root of forest) {
-      const stack: { node: SessionNode; ancestors: string[] }[] = [{ node: root, ancestors: [] }];
+      const stack: { node: ThreadStructureNode; ancestors: string[] }[] = [
+        { node: root, ancestors: [] },
+      ];
       for (let entry = stack.pop(); entry !== undefined; entry = stack.pop()) {
-        result.set(entry.node.id, { root, ancestors: entry.ancestors });
+        result.set(entry.node.id, { rootId: root.id, ancestors: entry.ancestors });
         for (const child of entry.node.tree?.children ?? [])
           stack.push({ node: child, ancestors: [...entry.ancestors, entry.node.id] });
       }
@@ -132,7 +133,7 @@ export function ThreadTreeViewProvider({
     },
     [actions, targets],
   );
-  const current = Object.values(list.byId).find((row) => (row.retainedBy.mainView ?? 0) > 0)?.id;
+  const current = mainSessionId(list);
   const navigationSeen = useRef("");
   useEffect(() => {
     if (current === undefined) {
@@ -163,7 +164,7 @@ export function ThreadTreeViewProvider({
       stylePrompt: explicitlyChosen ? undefined : promptOccurrence,
       dismissStylePrompt,
       setCollapseStyle: setThreadTreeCollapseStyle,
-      rootId: (id: SessionId) => targets.get(id)?.root.id ?? id,
+      rootId: (id: SessionId) => targets.get(id)?.rootId ?? id,
       reveal,
       selectSidebarRow,
       isSidebarSelection,
