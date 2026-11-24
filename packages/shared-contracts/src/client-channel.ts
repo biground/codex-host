@@ -51,6 +51,7 @@ import {
   PRODUCT_TELEMETRY_SET_METHOD,
   PRODUCT_TELEMETRY_SIGNAL_METHOD,
 } from "./telemetry.js";
+import { THREAD_WATCHING_READ_METHOD } from "./thread-watching.js";
 
 import { NATIVE_CODEX_GOAL_METHOD } from "./native-codex-goal.js";
 import { VOICE_CONFIG_GET_METHOD, VOICE_CONFIG_SET_METHOD } from "./voice.js";
@@ -206,6 +207,7 @@ export const CLIENT_CHANNEL_METHODS = [
   "project/delete",
   "project/move",
   "codexhost/thread/tree/read",
+  THREAD_WATCHING_READ_METHOD,
   "codexhost/thread/pins/list",
   "codexhost/thread/sections/list",
   "codexhost/thread/sections/move",

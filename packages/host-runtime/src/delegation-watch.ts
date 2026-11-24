@@ -12,7 +12,7 @@ import type { DelegationWatchSetStore, PersistedWatchSet } from "./delegation-wa
 import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
 
-import { formatThreadWatchNotice } from "@codexhost/shared-contracts";
+import { formatThreadWatchNotice, THREAD_WATCHING_TARGETS_MAX } from "@codexhost/shared-contracts";
 
 import {
   AUTOMATIC_THREAD_DELIVERY,
@@ -272,6 +272,7 @@ export class DelegationWatchService {
   readonly #cancelling = new Map<string, number>();
   readonly #inFlightTargets = new Set<string>();
   readonly #closeAbort = new AbortController();
+  readonly #changeListeners = new Set<() => void>();
   #writes: Promise<void> = Promise.resolve();
   #timer: ReturnType<typeof setTimeout> | undefined;
   #timerFireAt: number | undefined;
@@ -657,6 +658,36 @@ export class DelegationWatchService {
     };
   }
 
+  subscribeChanges(listener: () => void): () => void {
+    this.#changeListeners.add(listener);
+    return () => {
+      this.#changeListeners.delete(listener);
+    };
+  }
+
+  watchingBySubscriber(): ReadonlyMap<string, { watchCount: number; watchTargets: string[] }> {
+    const grouped = new Map<string, { watchCount: number; watchTargets: string[] }>();
+    for (const watch of this.#watches) {
+      if (watch.message !== undefined) continue;
+      if (watch.state !== "watching" && watch.state !== "pendingDelivery") continue;
+      if (originClientName(watch.notifyThreadId) !== undefined) continue;
+      let entry = grouped.get(watch.notifyThreadId);
+      if (!entry) {
+        entry = { watchCount: 0, watchTargets: [] };
+        grouped.set(watch.notifyThreadId, entry);
+      }
+      entry.watchCount += 1;
+      const label = watch.title?.trim() || watch.threadId;
+      if (
+        entry.watchTargets.length < THREAD_WATCHING_TARGETS_MAX &&
+        !entry.watchTargets.includes(label)
+      ) {
+        entry.watchTargets.push(label);
+      }
+    }
+    return grouped;
+  }
+
   async watches(receiver?: string): Promise<ThreadWatchListResult> {
     await this.#ready;
     const watches = this.#watches.filter((w) => !w.barrier);
@@ -864,7 +895,10 @@ export class DelegationWatchService {
     if (this.#timer) clearTimeout(this.#timer);
     this.#timer = undefined;
     this.#timerFireAt = undefined;
+    const hadWatches = this.#watches.length > 0;
     this.#watches.length = 0;
+    if (hadWatches) this.#notifyChanged();
+    this.#changeListeners.clear();
   }
 
   async #restore() {
@@ -920,6 +954,11 @@ export class DelegationWatchService {
       }),
     ]);
     this.#trimUndeliverable();
+    if (this.#watches.length > 0) {
+      this.#diagnose(`restored ${this.#watches.length} watch(es) after a restart`);
+      this.#notifyChanged();
+    }
+    this.#schedule();
   }
 
   #nextScheduleDelayMs(): number | undefined {
@@ -1175,7 +1214,9 @@ export class DelegationWatchService {
     const turnId = snapshot.turn?.turnId;
     const crossedRestart = watch.crossedRestart === true && !watch.hostId;
     delete watch.crossedRestart;
+    const previousTitle = watch.title;
     if (snapshot.title) watch.title = snapshot.title;
+    if (watch.title !== previousTitle) this.#notifyChanged();
     watch.harnessId = snapshot.harnessId;
     if (snapshot.refs?.length) watch.refs = snapshot.refs;
     if (terminal(snapshot.status)) {
@@ -1279,6 +1320,7 @@ export class DelegationWatchService {
       if (client !== undefined) this.#diagnose(error);
       const failure = deliveryFailure(error);
       const message = error instanceof Error ? error.message : String(error);
+      let changed = false;
       for (const watch of pending) {
         delete watch.delivering;
         // A rejected send is retried and never treated as delivered.
@@ -1293,10 +1335,12 @@ export class DelegationWatchService {
             failure === "unknown"
               ? `Delivery outcome unknown; the notification may already have started a Turn, so it is not retried (${message})`
               : message;
+          changed = true;
         }
         void this.#persist(watch);
       }
       this.#trimUndeliverable();
+      if (changed) this.#notifyChanged();
     }
   }
 
@@ -1377,6 +1421,7 @@ export class DelegationWatchService {
       this.#remove(watch);
       throw new DelegationControlError("INTERNAL_ERROR", `${failure}: ${errorMessage(error)}`);
     }
+    this.#notifyChanged();
     this.#schedule();
   }
 
@@ -1423,6 +1468,7 @@ export class DelegationWatchService {
     }
     this.#watches.push(watch);
     await this.#persist(watch);
+    this.#notifyChanged();
     this.#schedule();
     return result;
   }
@@ -1513,7 +1559,10 @@ export class DelegationWatchService {
         active.push(watch);
       }
     }
-    if (expired) this.#trimUndeliverable();
+    if (expired) {
+      this.#trimUndeliverable();
+      this.#notifyChanged();
+    }
     return active;
   }
 
@@ -1557,11 +1606,24 @@ export class DelegationWatchService {
 
   #remove(watch: Watch): void {
     const index = this.#watches.indexOf(watch);
-    if (index >= 0) this.#watches.splice(index, 1);
+    if (index >= 0) {
+      this.#watches.splice(index, 1);
+      this.#notifyChanged();
+    }
     if (watch.barrier) {
       watch.barrier.record.deliveryState = "delivered";
       void this.#saveSet(watch.barrier.record).catch(this.#diagnose);
     } else void this.#enqueue(() => this.#store?.remove(watch.id));
+  }
+
+  #notifyChanged(): void {
+    for (const listener of [...this.#changeListeners]) {
+      try {
+        listener();
+      } catch (error) {
+        this.#diagnose(error);
+      }
+    }
   }
 
   #trimUndeliverable(): void {

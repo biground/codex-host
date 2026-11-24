@@ -228,6 +228,7 @@ export class HarnessDelegationCoordinator {
   readonly #externalThreadBusy: (thread: ExternalThread) => boolean;
   readonly #externalQueueWaiting: (thread: ExternalThread) => boolean;
   readonly #externalThreadActive: (thread: ExternalThread) => boolean;
+  readonly #externalBackgroundBusy: (thread: ExternalThread) => boolean;
   readonly #pendingQuestions: (threadId: string) => DelegationPendingQuestion[];
 
   constructor(input: {
@@ -283,6 +284,7 @@ export class HarnessDelegationCoordinator {
     /** Desktop or Web follow-ups are queued (running or paused) and own the next Turn. */
     externalQueueWaiting(thread: ExternalThread): boolean;
     externalThreadActive?: (thread: ExternalThread) => boolean;
+    externalBackgroundBusy?(thread: ExternalThread): boolean;
     pendingQuestions(threadId: string): DelegationPendingQuestion[];
   }) {
     this.#adapters = input.adapters;
@@ -311,6 +313,7 @@ export class HarnessDelegationCoordinator {
     this.#externalThreadBusy = input.externalThreadBusy;
     this.#externalQueueWaiting = input.externalQueueWaiting;
     this.#externalThreadActive = input.externalThreadActive ?? input.externalThreadBusy;
+    this.#externalBackgroundBusy = input.externalBackgroundBusy ?? (() => false);
     this.#pendingQuestions = input.pendingQuestions;
   }
 
@@ -850,7 +853,9 @@ export class HarnessDelegationCoordinator {
       touch: false,
       preserveUpdatedAt: true,
     });
-    if (!this.#externalThreadBusy(thread) && !historyFresh) {
+    const foregroundBusy = this.#externalThreadBusy(thread);
+    const backgroundBusy = this.#externalBackgroundBusy(thread);
+    if (!foregroundBusy && !backgroundBusy && !historyFresh) {
       const error = await this.#externalRuntime.refresh(thread, { preserveUpdatedAt: true });
       if (error?.code === -32075) throw externalThreadError(error);
       // A Harness that died cannot serve its native history, but the Host already
@@ -872,7 +877,7 @@ export class HarnessDelegationCoordinator {
           (includeLiveItems ? projector?.snapshotTurn() : projector?.pendingTurn()) ?? {},
         ]
       : thread.turns;
-    return { kind: "loaded" as const, thread, turns, busy: this.#externalThreadBusy(thread) };
+    return { kind: "loaded" as const, thread, turns, busy: foregroundBusy || backgroundBusy };
   }
 
   /**

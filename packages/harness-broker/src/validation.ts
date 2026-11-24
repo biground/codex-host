@@ -292,6 +292,7 @@ const eventKeys = new Map<string, ReadonlySet<string>>([
   ["session.state.changed", new Set(["type", "state"])],
   ["session.title.changed", new Set(["type", "title"])],
   ["session.accountCredits.changed", new Set(["type"])],
+  ["session.backgroundWork.changed", new Set(["type", "active"])],
   ["session.usage.changed", new Set(["type", "usage", "observedForTurnId"])],
   ["usage.request", new Set(["type", "request"])],
   ["usage.request.timing", new Set(["type", "turnId", "timing"])],
@@ -490,6 +491,7 @@ export const harnessOutputSchema = z.custom<HarnessOutput>((value) => {
     if (event.type === "session.state.changed")
       return harnessSessionStateSchema.safeParse(event.state).success;
     if (event.type === "session.title.changed") return typeof event.title === "string";
+    if (event.type === "session.backgroundWork.changed") return typeof event.active === "boolean";
     if (event.type === "item.background.started")
       return (
         hostTurnIdSchema.safeParse(event.turnId).success &&

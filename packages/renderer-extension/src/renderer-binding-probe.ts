@@ -131,6 +131,7 @@ import {
   SIDEBAR_THREAD_ROW_SELECTOR,
   type SidebarThreadRole,
 } from "./renderer-sidebar-agent-icons.js";
+import { installRendererSidebarWatching } from "./renderer-sidebar-watching.js";
 import {
   rendererHarnessCommandExecutesDirectly,
   routeRendererHarnessCommandSelection,
@@ -1154,6 +1155,20 @@ export function installRendererBindingProbe(
     getLocalRole: localRoleForSidebarThread,
     resolveRole: resolveSidebarRole,
   });
+  const sidebarWatching = installRendererSidebarWatching({
+    getClient: (hostId) => modelClientForHost(hostId),
+    getKnownHostIds: () => {
+      const ids = new Set<string>(["local", ...(modelControl?.knownHostIds?.() ?? [])]);
+      for (const mounted of mountedByComposer.values()) {
+        if (mounted.hostId) ids.add(mounted.hostId);
+      }
+      return [...ids];
+    },
+    getLocale: () => settingsLifecycle.locale,
+    onWatchingChange: () => {
+      for (const mounted of mountedByComposer.values()) renderMounted(mounted);
+    },
+  });
   const stopSidebarClosures = observeRemoteSidebarClosures(
     window,
     sidebarAgentIcons.remoteThreadClosed,
@@ -1202,6 +1217,7 @@ export function installRendererBindingProbe(
       desktopSurfaces?.setLocale(settingsLifecycle.locale);
       void refreshPickerRoles();
       applyPickerSettingsEntry();
+      sidebarWatching.syncLocale();
       for (const mounted of mountedByComposer.values()) renderMounted(mounted);
     },
     onOpenChange(open) {
@@ -1647,6 +1663,9 @@ export function installRendererBindingProbe(
     mounted.handoffAvailable = handoffAvailable;
     const mountedRole =
       hostId && mounted.roleSnapshot ? resolveSidebarRole(hostId, mounted.roleSnapshot) : undefined;
+    const threadId = threadIdFromComposerModelTarget(mounted.modelTarget);
+    const watchingHostId = mounted.hostId ?? activeModelHostId(mounted.composer);
+    const watching = sidebarWatching.getWatching(watchingHostId, threadId);
     const externalSubmissionReady = renderComposerAgentControl(
       mounted.control,
       controller.get(mounted.composer),
@@ -1663,6 +1682,7 @@ export function installRendererBindingProbe(
       mounted.accountBalance,
       handoffAvailable,
       mountedRole,
+      watching,
     );
     const nativeTargetResolved =
       mounted.modelTarget?.[0] === "default" || mounted.modelTarget?.[0] === "conversation";
@@ -3879,7 +3899,10 @@ export function installRendererBindingProbe(
       renderMounted(mounted);
       void loadThreadOwnership(mounted);
     }
-    if (changed) sidebarAgentIcons.refresh();
+    if (changed) {
+      sidebarAgentIcons.refresh();
+      sidebarWatching.refresh();
+    }
     return changed;
   };
 
@@ -3936,7 +3959,10 @@ export function installRendererBindingProbe(
       }
     }
     // A reconnect can replace the client without changing the Composer's Host ID.
-    if (connectionsChanged) sidebarAgentIcons.refresh();
+    if (connectionsChanged) {
+      sidebarAgentIcons.refresh();
+      sidebarWatching.refresh();
+    }
     if (
       steadyScan &&
       adapterStatus.state === "ready" &&
@@ -5105,6 +5131,7 @@ export function installRendererBindingProbe(
       disposeSkillReferences();
       stopSidebarClosures();
       sidebarAgentIcons.dispose();
+      sidebarWatching.dispose();
       sidebarThreadState.dispose();
       nativeScheduleControls.dispose();
       settingsLifecycle.dispose();

@@ -134,6 +134,7 @@ import {
   parseRelayV2ReadyPayload,
 } from "./relay-migration-events.ts";
 import { SessionOpeningNotice } from "./SessionOpeningNotice.tsx";
+import { SessionWatchingNotice } from "./SessionWatchingNotice.tsx";
 import { LazyHostUsageDock } from "./LazyHostUsageDock.tsx";
 import type {
   ComposerAttachment,
@@ -1960,6 +1961,17 @@ export function apply(ctx: ClientContext): void {
         inject: () => ({ navigation: ctx.uiWorkspace }),
       },
       SessionOpeningNotice,
+    ),
+  );
+  ctx.slots.inject("conversation.header.notice", () =>
+    ctx.slots.register(
+      {
+        name: "conversation.header.notice",
+        id: "codexhost.session-watching",
+        locale: NS,
+        inject: () => ({ list: ctx.sessions.list }),
+      },
+      SessionWatchingNotice,
     ),
   );
   ctx.slots.inject("conversation.input.dock", () =>
