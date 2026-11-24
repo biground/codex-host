@@ -15,6 +15,7 @@ import {
 } from "./telemetry.js";
 
 import { NATIVE_CODEX_GOAL_METHOD } from "./native-codex-goal.js";
+import { THREAD_WATCHING_READ_METHOD } from "./thread-watching.js";
 
 /** Authenticated local owner channel. Notifications invalidate state; they are
  * NOT appendable transcript deltas. Clients reconcile absolute snapshots. */
@@ -66,6 +67,7 @@ export const CLIENT_CHANNEL_METHODS = [
   "project/delete",
   "project/move",
   "codexhost/thread/tree/read",
+  THREAD_WATCHING_READ_METHOD,
   "codexhost/thread/pins/list",
   "codexhost/thread/sections/list",
   "codexhost/thread/sections/move",

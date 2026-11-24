@@ -3,6 +3,7 @@ export * from "./client-channel.js";
 export * from "./native-codex-goal.js";
 export * from "./thread-catalog.js";
 export * from "./thread-tree-watch.js";
+export * from "./thread-watching.js";
 export * from "./desktop-extensions.js";
 export * from "./web-native-extensions.js";
 export * from "./host-extensions.js";

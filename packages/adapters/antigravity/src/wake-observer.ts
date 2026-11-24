@@ -40,6 +40,7 @@ export interface AntigravityWakeObserverOptions {
   streamedIntoPrompt?(startedAtMs: number | undefined): boolean;
   publish(snapshot: HostTurnSnapshot): void;
   onExpectedWakeTimeout?(info: { stepIndex: number; taskId?: string }): void;
+  onObservingChange?(observing: boolean): void;
   readHistory?: typeof readNativeHistory;
   pollDelaysMs?: readonly number[];
 }
@@ -67,6 +68,7 @@ export class AntigravityWakeObserver {
   #work: Promise<void> | undefined;
   #timer: NodeJS.Timeout | undefined;
   #closed = false;
+  #wasObserving = false;
 
   constructor(private readonly options: AntigravityWakeObserverOptions) {
     this.#cursor = options.cursor;
@@ -157,9 +159,20 @@ export class AntigravityWakeObserver {
   }
 
   #startRead(force: boolean): Promise<void> {
-    return (this.#work = this.#read(force).finally(() => {
-      this.#work = undefined;
-    }));
+    const work = this.#read(force).finally(() => {
+      if (this.#work === work) this.#work = undefined;
+      this.#syncObserving();
+    });
+    this.#work = work;
+    this.#syncObserving();
+    return work;
+  }
+
+  #syncObserving(): void {
+    const active = this.observing;
+    if (active === this.#wasObserving) return;
+    this.#wasObserving = active;
+    this.options.onObservingChange?.(active);
   }
 
   #scheduleNextPoll(): void {
@@ -320,5 +333,6 @@ export class AntigravityWakeObserver {
     clearTimeout(this.#timer);
     this.#timer = undefined;
     this.#timerDelayMs = 0;
+    this.#syncObserving();
   }
 }
