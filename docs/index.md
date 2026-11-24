@@ -6,6 +6,7 @@
 
 | 文档 | 内容与阅读时机 |
 | --- | --- |
+| [`local-fork/README.md`](local-fork/README.md) | Biground 个人分叉的基线、规则、换机恢复、构建与升级重放入口。 |
 | [`PRIVACY.md`](PRIVACY.md) | 公开隐私政策：项目独立性、本地存储、Harness 集成、凭据处理与数据删除。 |
 | [`project/README.zh-CN.md`](project/README.zh-CN.md) | 中文项目介绍、安装方式和功能概览；维护中文用户入口时阅读。根目录 `README.md` 为英文默认入口。 |
 | [`project/README.ko.md`](project/README.ko.md) | 韩文项目介绍、安装方式和功能概览；维护韩文用户入口时阅读。 |
