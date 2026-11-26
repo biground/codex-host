@@ -122,7 +122,7 @@ async function main() {
       "renderer-extension.js",
       "console-web.js",
       ...preinstalledHarnessPluginPaths("plugins"),
-      ...expectedWebPaths({ hostPlatform: "win32", packageArchitecture: "x64" }).map((rel) =>
+      ...expectedWebPaths({ hostPlatform: "win32", installerArchitecture: "x64" }).map((rel) =>
         rel.replace(/^app\//u, ""),
       ),
     ];

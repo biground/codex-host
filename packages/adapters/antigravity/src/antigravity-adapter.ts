@@ -379,6 +379,7 @@ export class AntigravitySession implements HarnessSession {
   readonly #backgroundTasks: AntigravityBackgroundTasks;
   readonly #localRecoveredSteps = new Set<number>();
   #recoveredWatermark = -1;
+  #recoveryProbing = false;
   #recovering = false;
   #lastBackgroundWork = false;
   #state: HarnessSessionState = {};
@@ -755,7 +756,7 @@ export class AntigravitySession implements HarnessSession {
             isTimestampInPromptWindows(startedAtMs, this.currentPromptWindows()),
           publish: (snapshot) => this.#emit({ type: "turn.autonomous.completed", snapshot }),
           onExpectedWakeTimeout: () => {
-            void this.#maybeRecoverDanglingBackgroundTask();
+            void this.#maybeRecoverDanglingBackgroundTask({ holdBackgroundWork: true });
           },
           onObservingChange: () => this.#syncBackgroundWork(),
         });
@@ -2132,7 +2133,9 @@ export class AntigravitySession implements HarnessSession {
   #recoveredSteps(nativeSessionId: string): Set<number> {
     return this.#options.recoveredStepsFor?.(nativeSessionId) ?? this.#localRecoveredSteps;
   }
-  async #maybeRecoverDanglingBackgroundTask(): Promise<void> {
+  async #maybeRecoverDanglingBackgroundTask(options?: {
+    holdBackgroundWork?: boolean;
+  }): Promise<void> {
     if (
       this.#closed ||
       this.#faulted ||
@@ -2140,6 +2143,7 @@ export class AntigravitySession implements HarnessSession {
       this.#configurationQueue ||
       this.#historyOperation ||
       this.#backgroundTasks.running ||
+      this.#recoveryProbing ||
       this.#recovering ||
       !this.#transport
     ) {
@@ -2147,8 +2151,11 @@ export class AntigravitySession implements HarnessSession {
     }
     const ref = this.nativeRef;
     if (!ref) return;
-    this.#recovering = true;
-    this.#syncBackgroundWork();
+    this.#recoveryProbing = true;
+    if (options?.holdBackgroundWork) {
+      this.#recovering = true;
+      this.#syncBackgroundWork();
+    }
     try {
       const home = antigravityHome(this.#options.environment);
       const dangling = await findDanglingBackgroundTaskCompletion(home, ref.nativeSessionId);
@@ -2188,6 +2195,8 @@ export class AntigravitySession implements HarnessSession {
         });
         return;
       }
+      this.#recovering = true;
+      this.#syncBackgroundWork();
       recovered.add(dangling.stepIndex);
       this.#recoveredWatermark = Math.max(this.#recoveredWatermark, dangling.stepIndex);
       const turnId = hostTurnIdSchema.parse(`recovery-${dangling.stepIndex}-${randomUUID()}`);
@@ -2212,8 +2221,11 @@ export class AntigravitySession implements HarnessSession {
       this.#emit({ type: "turn.started", turnId });
       await this.#runTurn(turn, command, false);
     } finally {
-      this.#recovering = false;
-      this.#syncBackgroundWork();
+      this.#recoveryProbing = false;
+      if (this.#recovering) {
+        this.#recovering = false;
+        this.#syncBackgroundWork();
+      }
     }
   }
   handleTransportFault(error: AntigravityTransportError): void {
