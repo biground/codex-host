@@ -207,6 +207,7 @@ export class AntigravityWakeObserver {
       if (this.#closed) return;
 
       const now = Date.now();
+      let transitionedToIdle = false;
       if (nativeStatus === "running") {
         this.#sawNativeRunning = true;
         if (now < this.#runningCapDeadline) {
@@ -220,6 +221,7 @@ export class AntigravityWakeObserver {
         }
       } else if (nativeStatus === "idle" && this.#sawNativeRunning) {
         this.#sawNativeRunning = false;
+        transitionedToIdle = true;
         this.#deadline = Math.min(this.#deadline, now + this.#commitWaitMs);
         if (this.#expectedWake) {
           this.#expectedWake.deadline = Math.min(
@@ -229,12 +231,16 @@ export class AntigravityWakeObserver {
         }
       }
 
-      const fingerprint = await readNativeDbFingerprint(this.#dbPath);
+      const skipFingerprint = force || transitionedToIdle;
+      const fingerprint = skipFingerprint ? null : await readNativeDbFingerprint(this.#dbPath);
       if (this.#closed) return;
-      if (!force && fingerprint !== null && fingerprint === this.#lastFingerprint) {
+      if (!skipFingerprint && fingerprint !== null && fingerprint === this.#lastFingerprint) {
         return;
       }
-      if (fingerprint !== this.#lastFingerprint) {
+      if (skipFingerprint) {
+        this.#lastFingerprint = null;
+        this.#pollAttempt = 0;
+      } else if (fingerprint !== this.#lastFingerprint) {
         this.#pollAttempt = 0;
       }
       const promptWindows = await this.options.promptWindows?.();
@@ -275,6 +281,15 @@ export class AntigravityWakeObserver {
       // A history read remains the recovery path if the commit outlives this window.
     } finally {
       const now = Date.now();
+      if (nativeStatus === "running" && now < this.#runningCapDeadline) {
+        this.#deadline = Math.max(this.#deadline, now + this.#commitWaitMs);
+        if (this.#expectedWake) {
+          this.#expectedWake.deadline = Math.max(
+            this.#expectedWake.deadline,
+            now + this.#commitWaitMs,
+          );
+        }
+      }
       const noNewNotifications = this.#revision === revisionAtStart;
       let expectedFulfilled = false;
       if (this.#expectedWake && publishedCount > 0) {

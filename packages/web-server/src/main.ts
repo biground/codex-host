@@ -1111,7 +1111,16 @@ const server = createWebServer((request, response) => {
       (pathname === "/api/workspace-file/media" || pathname === "/api/workspace-file/video") &&
       (request.method === "GET" || request.method === "HEAD")
     ) {
-      await serveWorkspaceMedia(request, response, new URL(url, "http://localhost"), (id) =>
+      const requestUrl = new URL(url, "http://localhost");
+      const sessionId = requestUrl.searchParams.get("sessionId") ?? "";
+      const videoAccess = await accessEnforcer.authorizeWorkspaceDownload(requestAuth, sessionId);
+      if (!videoAccess.allowed) {
+        response
+          .writeHead(403, { "content-type": "text/plain" })
+          .end(request.method === "HEAD" ? undefined : "access denied");
+        return;
+      }
+      await serveWorkspaceMedia(request, response, requestUrl, (id) =>
         resolveLocalWorkspaceRoot(response, id),
       );
       return;

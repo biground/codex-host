@@ -802,6 +802,7 @@ describe("Antigravity background command tracking, wake lease, and recovery", ()
     answerStep(db, 3, "Long wake completed.", "wake-run");
     await setConversationSummaryStatus(home, sid, "CASCADE_RUN_STATUS_IDLE");
 
+    await observer.flush();
     await vi.advanceTimersByTimeAsync(1_000);
     expect(published).toEqual(["wake-2"]);
     expect(observer.observing).toBe(false);
