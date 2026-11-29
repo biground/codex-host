@@ -795,6 +795,7 @@ export class AntigravitySession implements HarnessSession {
       }
       if (!this.#configurationQueue) this.#publishState();
       if (
+        ref &&
         !this.#closed &&
         !this.#faulted &&
         !this.#active &&
@@ -2175,6 +2176,8 @@ export class AntigravitySession implements HarnessSession {
       if (dangling.stepIndex <= this.#recoveredWatermark || recovered.has(dangling.stepIndex)) {
         return;
       }
+      this.#recovering = true;
+      this.#syncBackgroundWork();
       const status = await readNativeConversationStatus(home, ref.nativeSessionId);
       if (
         this.#closed ||
@@ -2195,8 +2198,6 @@ export class AntigravitySession implements HarnessSession {
         });
         return;
       }
-      this.#recovering = true;
-      this.#syncBackgroundWork();
       recovered.add(dangling.stepIndex);
       this.#recoveredWatermark = Math.max(this.#recoveredWatermark, dangling.stepIndex);
       const turnId = hostTurnIdSchema.parse(`recovery-${dangling.stepIndex}-${randomUUID()}`);
