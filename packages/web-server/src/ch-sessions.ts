@@ -405,6 +405,7 @@ export class ChSessions {
     const [{ page }] = await Promise.all([
       readSessionPage(this.host, timing, includeArchived, cursor, async () => [], scope),
       timing.measure("thread_tree", () => this.tree.refresh()),
+      this.refreshWatching(false),
     ]);
     const target = this.workspaces.get(workspaceId);
     if (this.closed || !target) return;
@@ -720,10 +721,6 @@ export class ChSessions {
       ? row.forkedFromId
       : null;
   }
-  /** Only fields used by the list summary; projections have their own
-   * streams. Re-emitting every row makes each browser rebuild its entire
-   * catalog thousands of times and starves interactive history frames.
-   */
   private async refreshWatching(publishDelta = true): Promise<void> {
     if (this.closed || !this.watchingSupported) return;
     if (this.refreshingWatching) {
@@ -804,6 +801,10 @@ export class ChSessions {
     await this.refreshingWatching;
   }
 
+  /** Only fields used by the list summary; projections have their own
+   * streams. Re-emitting every row makes each browser rebuild its entire
+   * catalog thousands of times and starves interactive history frames.
+   */
   private catalogKey(row: ChThread): string {
     return JSON.stringify([
       threadListTitle(row),

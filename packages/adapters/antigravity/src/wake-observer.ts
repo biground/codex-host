@@ -207,11 +207,11 @@ export class AntigravityWakeObserver {
       if (nativeStatus === "running") {
         this.#sawNativeRunning = true;
         if (now < this.#runningCapDeadline) {
-          this.#deadline = Math.max(this.#deadline, now + this.#commitWaitMs);
+          this.#deadline = Math.max(this.#deadline, now + this.#activityLeaseMs);
           if (this.#expectedWake) {
             this.#expectedWake.deadline = Math.max(
               this.#expectedWake.deadline,
-              now + this.#commitWaitMs,
+              now + this.#activityLeaseMs,
             );
           }
         }
