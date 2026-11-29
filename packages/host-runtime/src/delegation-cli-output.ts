@@ -1,4 +1,4 @@
-import type { HarnessModelRef } from "@codexhost/shared-contracts";
+import { scheduleListResultSchema, type HarnessModelRef } from "@codexhost/shared-contracts";
 
 import type { DelegationCliCommand } from "./delegation-cli-help.js";
 import { formatDelegationModel } from "./delegation-model-argument.js";
@@ -43,6 +43,7 @@ function watchOutput(watch: DelegationStartResult["watch"]): { watch?: unknown }
 }
 
 export function jsonDelegationOutput(command: DelegationCliCommand, body: unknown): unknown {
+  if (command === "thread schedule list") return scheduleListResultSchema.parse(body);
   if (command !== "harness inspect") return body;
   const result = body as HarnessInspectResult;
   if (result.inspection.status !== "ready") return body;
@@ -153,6 +154,17 @@ export function compactDelegationOutput(
     case "thread export":
     case "harness list":
       return body;
+    case "thread schedule list":
+      return scheduleListResultSchema.parse(body);
+    case "thread schedule add":
+    case "thread schedule get":
+    case "thread schedule cancel": {
+      if (!body || typeof body !== "object" || Array.isArray(body)) return body;
+      const summary = { ...(body as Record<string, unknown>) };
+      delete summary.message;
+      delete summary.requestFingerprint;
+      return summary;
+    }
     case "harness inspect":
       return inspectOutput(body as HarnessInspectResult);
     case "delegate start": {

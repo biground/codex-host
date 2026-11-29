@@ -11,6 +11,7 @@ import {
 } from "./delegation-cli-options.js";
 import { compactDelegationOutput, jsonDelegationOutput } from "./delegation-cli-output.js";
 import { resolveCliTextInput } from "./delegation-cli-text-input.js";
+import { parseThreadScheduleRequest } from "./thread-schedule-cli.js";
 import { startWithDelegationWorktree } from "./delegation-worktree.js";
 import { assertDelegationTextCommand, textDelegationOutput } from "./delegation-cli-text.js";
 import { resolveRuntimeConnection, usesExternalClient } from "./delegation-runtime-connection.js";
@@ -248,8 +249,15 @@ export async function runDelegationCli(input: {
         "--format must be json, compact or text",
       );
     }
-    if (format === "text")
-      assertDelegationTextCommand(group === "events" ? group : `${group} ${command}`);
+    if (format === "text") {
+      const textCommand =
+        group === "events"
+          ? group
+          : group === "thread" && command === "schedule"
+            ? `thread schedule ${rest[0] ?? ""}`
+            : `${group} ${command}`;
+      assertDelegationTextCommand(textCommand);
+    }
     const writeResult = (
       name: DelegationCliCommand,
       body: unknown,
@@ -267,6 +275,24 @@ export async function runDelegationCli(input: {
         );
       }
     };
+    if (group === "thread" && command === "schedule") {
+      const schedule = await parseThreadScheduleRequest({
+        command: rest[0],
+        arguments: rest.slice(1),
+        environment,
+        ...(input.stdin ? { stdin: input.stdin } : {}),
+      });
+      writeResult(
+        `thread schedule ${schedule.command}` as DelegationCliCommand,
+        await requestRuntime({
+          environment,
+          path: schedule.path,
+          body: schedule.body,
+          ...(input.fetchImpl ? { fetchImpl: input.fetchImpl } : {}),
+        }),
+      );
+      return 0;
+    }
     if (group === "events") {
       const options = parsed;
       rejectUnknown(options, ["--after", "--limit", "--follow"]);

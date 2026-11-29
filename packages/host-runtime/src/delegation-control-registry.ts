@@ -46,6 +46,8 @@ import { clientOrigin, isPeerOrigin, isSyntheticOrigin } from "./external-client
 import { interruptAndSend } from "./delegation-interrupt-send.js";
 import { validateThreadExportInput, type ThreadExportInput } from "./delegation-thread-export.js";
 import type { PeerStartIdempotencyStore } from "./peer-start-idempotency-store.js";
+import type { ScheduledDelivery } from "./thread-schedule-delivery.js";
+import type { ScheduleSendInput } from "./thread-scheduler.js";
 import { mergeRefs, normalizeRefs, type ThreadRefsStore } from "./thread-refs.js";
 import {
   dispatchPeerDelegationRequest,
@@ -586,6 +588,23 @@ export class DelegationControlRegistry implements DelegationControlApi, Delegati
     const refs = mergeRefs(inherited, own);
     if (refs.length > 0) await this.#refs.set(result.threadId, refs, result.cwd, result.title);
     return withRefs(result, refs);
+  }
+
+  #scheduledDelivery(): ScheduledDelivery {
+    const delivery = this.#harnessCatalog?.scheduledDelivery;
+    if (!delivery)
+      throw new DelegationControlError("RUNTIME_UNREACHABLE", "Shared Thread owner is not ready", {
+        notStarted: true,
+      });
+    return delivery;
+  }
+
+  async scheduleTarget(threadId: string) {
+    return this.#scheduledDelivery().target(threadId);
+  }
+
+  async sendScheduled(input: ScheduleSendInput) {
+    return this.#scheduledDelivery().send(input);
   }
 
   async send(input: ThreadSendInput): Promise<ThreadSendResult> {

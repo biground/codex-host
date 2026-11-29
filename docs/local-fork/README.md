@@ -57,6 +57,24 @@ Copy-Item -LiteralPath agy-background-wake/docs/local-fork/build-and-apply-agy-b
 
 新会话从 `agy-background-wake/` 开始，先读取根 `AGENTS.md` 和本说明。用户全局规则需要成为新机器的全局默认时，先备份并合并新机器已有的 `~/.codex/AGENTS.md`，再按实际路径迁移快照内容。
 
+## Host 持久化定时任务
+
+`codexhost thread schedule` 由独立共享 Host 执行。会话内默认使用当前 Thread，本机终端需显式指定 `--thread`。共享 Host 到点会向原 Thread 发送一条新 Turn 消息，已释放的外部会话按原生 Session ID 恢复。计划保存在 `CODEXHOST_DATA_DIR/schedules/`（默认 `~/.codexhost/schedules/`），因此更换安装产物或重启 Host 后仍能加载。
+
+```powershell
+codexhost thread schedule add --thread <id> --delay 15m --message "检查构建结果"
+codexhost thread schedule add --thread <id> --cron '0 9 * * MON-FRI' --tz Asia/Shanghai --message-file ./task.txt
+codexhost thread schedule list --thread <id> --format text
+codexhost thread schedule get <schedule-id> --thread <id>
+codexhost thread schedule cancel <schedule-id> --thread <id>
+```
+
+默认 `fire-once` 会在恢复后把累计到期点合并成一次补发。使用 `--misfire skip` 可跳过迟到超过 30 秒的触发。忙碌或等待用户交互时，计划保留待投递状态并退避重试。成功计数以 Host 获得 Turn ID 为准。一次性计划在发送结果未知时标记失败。多轮 Cron 跳过结果未知的执行并继续下个周期，连续三次未知时停止。可用 `get` 核对原因，再查看 Thread 历史中的 `[codexhost schedule]` 与执行 ID。
+
+Antigravity 原生 `/schedule` 仍由 agy 管理。将已有原生任务迁入 Host 时，先取消原任务，再创建新计划。
+
+调度 CLI 与运行时代码随 `host-runtime.mjs` 构建，Antigravity 命令提示随 `plugins/antigravity/plugin.mjs` 构建。隔离验收使用独立的 Host 数据目录、Codex home、用户目录和监听端口。
+
 ## 构建、检查与应用
 
 使用 `package.json` 声明支持的 Node.js 版本及 `packageManager` 中的 npm 版本。安装锁定依赖并构建：

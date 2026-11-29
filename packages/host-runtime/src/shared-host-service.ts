@@ -117,7 +117,8 @@ export async function runSharedHostService(
   try {
     return await prepareDelegationRuntime({
       environment: env,
-      createHost: async (delegationEnvironment, _register, registry) => {
+      enableSchedules: true,
+      createHost: async (delegationEnvironment, _register, registry, scheduler) => {
         const remote = createRemoteControlAppServerPlan({
           arguments: ["app-server"],
           environment: delegationEnvironment,
@@ -198,11 +199,20 @@ export async function runSharedHostService(
           ]).size;
         const running = host.run();
         let stopping = false;
+        let stopped: Promise<void> | undefined;
         const stop = () => {
           stopping = true;
-          for (const desktop of desktops) desktop.close();
-          host.close();
-          owner.close();
+          stopped ??= (async () => {
+            try {
+              await scheduler?.stop();
+            } catch (error) {
+              process.stderr.write(`codexhost schedule shutdown: ${String(error)}\n`);
+            } finally {
+              for (const desktop of desktops) desktop.close();
+              host.close();
+              owner.close();
+            }
+          })();
         };
         void running.catch(stop);
         const desktopOptions = {
@@ -232,6 +242,7 @@ export async function runSharedHostService(
         process.once("SIGTERM", stop);
         process.once("SIGINT", stop);
         try {
+          await scheduler?.start();
           channel = await startClientChannelServer({
             environment: env,
             owner: "service",
@@ -284,6 +295,7 @@ export async function runSharedHostService(
           stop();
           await Promise.allSettled([channel?.close(), console?.close(), remoteListener?.close()]);
           try {
+            await stopped;
             await running;
             await Promise.allSettled([...desktopRuns]);
           } finally {

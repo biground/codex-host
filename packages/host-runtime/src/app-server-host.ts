@@ -29,6 +29,13 @@ import type { RuntimeMaintenance } from "./runtime-maintenance.js";
 import { readThreadCatalog } from "./thread-catalog.js";
 import { readOfficialImportTimes, type OfficialImportTimes } from "./official-import-duplicates.js";
 import { confirmNativeThreadArchived } from "./native-thread-archive-confirm.js";
+import {
+  assertScheduledExternal,
+  assertScheduledNative,
+  throwIfScheduledAborted,
+  type ScheduleAdmission,
+} from "./thread-schedule-delivery.js";
+import type { ScheduleTarget } from "./thread-scheduler.js";
 import { ExternalThreadPrewarms } from "./external-thread-prewarms.js";
 import { SkillLibrary } from "@codexhost/skill-library";
 import { SKILLS_LIST_METHOD, SKILLS_CHANGED_METHOD } from "@codexhost/shared-contracts";
@@ -1325,10 +1332,7 @@ export class AppServerHost {
             : "idle"
           : undefined;
       },
-      waiting: (id) =>
-        [...this.#pendingDesktopApprovals.values()].some(({ thread }) => thread.id === id) ||
-        [...this.#pendingDesktopQuestions.values()].some(({ thread }) => thread.id === id) ||
-        this.#pendingDelegationQuestions(id).length > 0,
+      waiting: (id) => this.#hasPendingThreadInteraction(id),
       readOfficial: (threadId) =>
         this.#requestOfficial("thread/read", { threadId, includeTurns: false }),
       send: (message) => this.#writer.json(message),
@@ -1372,8 +1376,8 @@ export class AppServerHost {
       externalRuntime: this.#externalRuntime,
       repository: this.#repository,
       registerExternalThread: (input) => this.#registerExternalThread(input),
-      startExternalTurn: (thread, text, turnId) =>
-        this.#startDelegatedExternalTurn(thread, text, turnId),
+      startExternalTurn: (thread, text, turnId, schedule) =>
+        this.#startDelegatedExternalTurn(thread, text, turnId, schedule),
       steerExternalTurn: (thread, text) => this.#steerDelegatedExternalTurn(thread, text),
       notifyThreadStarted: (thread) => this.#notifyExternalThreadStarted(thread),
       notifyTreeChanged: (threadId) =>
@@ -1388,7 +1392,7 @@ export class AppServerHost {
           await this.#readFullOfficialDelegationThread(input.threadId),
           this.#options.environment ?? process.env,
         ),
-      sendOfficial: (input) => this.#sendOfficialDelegationThread(input),
+      sendOfficial: (input, schedule) => this.#sendOfficialDelegationThread(input, schedule),
       cancelOfficial: (input) => this.#cancelOfficialDelegationThread(input),
       startOfficial: (input, resolveConfiguration, readParent) =>
         this.#startOfficialDelegation(input, resolveConfiguration, readParent),
@@ -1452,6 +1456,20 @@ export class AppServerHost {
           maintenanceOperation(() =>
             this.#waitForPlugins().then(() => this.#delegationCoordinator.send(input)),
           ),
+        scheduledDelivery: {
+          target: (threadId) => this.#scheduleTarget(threadId),
+          send: (input) =>
+            maintenanceOperation(() =>
+              this.#desktopRequests.run(input.target.threadId, async () => {
+                input.signal.throwIfAborted();
+                await this.#waitForPlugins();
+                return this.#delegationCoordinator.send(
+                  { threadId: input.target.threadId, message: input.message },
+                  input,
+                );
+              }),
+            ),
+        },
         cancel: (input) =>
           this.#waitForPlugins().then(() => this.#delegationCoordinator.cancel(input)),
         read: (input) => this.#waitForPlugins().then(() => this.#delegationCoordinator.read(input)),
@@ -3531,7 +3549,38 @@ export class AppServerHost {
     }
   }
 
-  async #sendOfficialDelegationThread(input: ThreadSendInput): Promise<ThreadSendResult> {
+  async #scheduleTarget(threadId: string): Promise<ScheduleTarget> {
+    const stored = await this.#repository.find(threadId);
+    if (stored) {
+      assertScheduledExternal(stored);
+      return { threadId, kind: "external", harnessId: stored.harnessId };
+    }
+    const response = await this.#requestOfficial("thread/read", { threadId, includeTurns: false });
+    if (isRecord(response.error)) throw officialThreadReadError(response.error);
+    const thread = isRecord(response.result) ? response.result.thread : null;
+    if (!isRecord(thread) || thread.id !== threadId)
+      throw new DelegationControlError(
+        "INTERNAL_ERROR",
+        "Native Thread read returned no matching Thread",
+      );
+    await assertScheduledNative(thread, this.#officialRuntimeScope.permanentHome, (params) =>
+      this.#requestOfficial("thread/list", params),
+    );
+    return { threadId, kind: "native" };
+  }
+
+  #hasPendingThreadInteraction(threadId: string): boolean {
+    return (
+      [...this.#pendingDesktopApprovals.values()].some(({ thread }) => thread.id === threadId) ||
+      [...this.#pendingDesktopQuestions.values()].some(({ thread }) => thread.id === threadId) ||
+      this.#pendingDelegationQuestions(threadId).length > 0
+    );
+  }
+
+  async #sendOfficialDelegationThread(
+    input: ThreadSendInput,
+    schedule?: ScheduleAdmission,
+  ): Promise<ThreadSendResult> {
     if (!input.message?.trim()) {
       throw new DelegationControlError("INVALID_ARGUMENT", "Message must not be empty");
     }
@@ -3547,6 +3596,25 @@ export class AppServerHost {
       throw new DelegationControlError("INTERNAL_ERROR", "Official Thread read returned no result");
     }
     const currentThread = isRecord(current.result.thread) ? current.result.thread : null;
+    if (schedule) {
+      if (!currentThread || currentThread.id !== input.threadId)
+        throw new DelegationControlError(
+          "INTERNAL_ERROR",
+          "Native Thread read returned no matching Thread",
+          {
+            notStarted: true,
+          },
+        );
+      await assertScheduledNative(
+        currentThread,
+        this.#officialRuntimeScope.permanentHome,
+        (params) => this.#requestOfficial("thread/list", params),
+        schedule.signal,
+      );
+      if (this.#hasPendingThreadInteraction(input.threadId))
+        throw new DelegationControlError("THREAD_BUSY", "Thread has a pending interaction");
+      schedule.signal.throwIfAborted();
+    }
     if (officialThreadBusy(currentThread)) {
       const latestTurn =
         currentThread && Array.isArray(currentThread.turns) ? currentThread.turns.at(-1) : null;
@@ -3610,10 +3678,30 @@ export class AppServerHost {
         { notStarted: true },
       );
     }
-    const response = await this.#requestOfficial("turn/start", {
-      threadId: input.threadId,
-      input: [{ type: "text", text: input.message }],
-    });
+    if (schedule) {
+      const generation = this.#officialRuntimeScope.owner.generation;
+      if (resumedThread.archived === true)
+        throw new DelegationControlError("FORBIDDEN", "Thread is archived", { archived: true });
+      await schedule.beforeStart();
+      if (generation !== this.#officialRuntimeScope.owner.generation)
+        throw new DelegationControlError("RUNTIME_UNREACHABLE", "Native backend changed", {
+          notStarted: true,
+        });
+      if (
+        this.#hasLiveActiveOfficialTurn(input.threadId) ||
+        this.#hasPendingThreadInteraction(input.threadId)
+      )
+        throw new DelegationControlError(
+          "THREAD_BUSY",
+          "Thread has an active Turn or pending interaction",
+        );
+    }
+    if (schedule) throwIfScheduledAborted(schedule.signal);
+    const response = await this.#requestOfficial(
+      "turn/start",
+      { threadId: input.threadId, input: [{ type: "text", text: input.message }] },
+      schedule === undefined,
+    );
     if (isRecord(response.error)) {
       // app-server answered turn/start with an error, so no Turn was started.
       throw new DelegationControlError(
@@ -6910,8 +6998,14 @@ export class AppServerHost {
     thread: ExternalThread,
     text: string,
     requestedTurnId: string,
+    schedule?: ScheduleAdmission,
   ): Promise<void> {
-    if (this.#externalThreadBusy(thread)) {
+    if (
+      this.#externalThreadBusy(thread) ||
+      (schedule &&
+        (this.#pendingExternalCommandRequests.has(thread.id) ||
+          this.#hasPendingThreadInteraction(thread.id)))
+    ) {
       throw new DelegationControlError("THREAD_BUSY", "External Thread already has an active Turn");
     }
     this.#options.productTelemetry?.recordHarness(thread.harnessId);
@@ -6932,6 +7026,7 @@ export class AppServerHost {
     thread.responseGates.set(turnId, gate);
     try {
       const stored = await this.#repository.find(thread.id);
+      if (schedule) assertScheduledExternal(stored);
       await this.#drainPendingAutonomousOutputs(thread);
       if (!this.#externalSessionAvailable(thread)) {
         throw new Error("External Harness Session is no longer available");
@@ -6943,6 +7038,21 @@ export class AppServerHost {
         );
       }
       const injected = withInjectedText(stored, text);
+      if (schedule) {
+        await schedule.beforeStart();
+        assertScheduledExternal(thread.record);
+        if (!this.#externalSessionAvailable(thread))
+          throw new DelegationControlError("RUNTIME_UNREACHABLE", "External Session changed", {
+            notStarted: true,
+          });
+        if (thread.running || thread.activeTurnId || this.#hasPendingThreadInteraction(thread.id)) {
+          throw new DelegationControlError(
+            "THREAD_BUSY",
+            "Thread has an active Turn or pending interaction",
+          );
+        }
+      }
+      if (schedule) throwIfScheduledAborted(schedule.signal);
       const result = await thread.session.execute({
         type: "turn.start",
         turnId,
@@ -6951,6 +7061,20 @@ export class AppServerHost {
       if (!result.ok) {
         if (result.error.code === "sessionBusy") {
           throw new DelegationControlError("THREAD_BUSY", result.error.message);
+        }
+        if (
+          schedule &&
+          (result.error.retryable ||
+            result.error.code === "invalidState" ||
+            result.error.code === "unavailable" ||
+            result.error.code === "authenticationRequired" ||
+            result.error.code === "notInstalled")
+        ) {
+          if (result.error.code === "invalidState" || result.error.code === "unavailable")
+            this.#externalRuntime.markSessionUnavailable(thread);
+          throw new DelegationControlError("DELEGATION_FAILED", result.error.message, {
+            notStarted: true,
+          });
         }
         throw new Error(result.error.message);
       }

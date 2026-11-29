@@ -29,6 +29,16 @@ import {
   isRemotePeerHostId,
   parseThreadReferenceInput,
 } from "./remote-peer-delegation.js";
+import {
+  scheduleAddSchema,
+  scheduleIdSchema,
+  scheduleTargetSchema,
+  type ScheduleAddInput,
+  type ScheduleIdInput,
+  type ScheduleListResult,
+  type ScheduleTargetInput,
+} from "@codexhost/shared-contracts";
+import { LOCAL_CLI_CLIENT_NAME } from "./external-clients.js";
 
 const MAX_REQUEST_BYTES = 2 * 1024 * 1024;
 
@@ -82,6 +92,13 @@ export async function jsonBody(
 export interface DelegationControlServer {
   endpoint: string;
   close(): Promise<void>;
+}
+
+export interface ScheduleApi {
+  add(input: ScheduleAddInput, owner: string): Promise<unknown>;
+  list(input: ScheduleTargetInput): Promise<ScheduleListResult>;
+  get(input: ScheduleIdInput): Promise<unknown>;
+  cancel(input: ScheduleIdInput): Promise<unknown>;
 }
 
 function closeServer(server: Server): Promise<void> {
@@ -166,7 +183,12 @@ async function sendWithWatch(
 
 /** The delegation routes shared by the Host control server and the external client listener. */
 export async function routeDelegationRequest(
-  handlers: { api: DelegationControlApi; watchApi?: DelegationWatchApi; inventory?: HostInventory },
+  handlers: {
+    api: DelegationControlApi;
+    watchApi?: DelegationWatchApi;
+    inventory?: HostInventory;
+    scheduleApi?: ScheduleApi;
+  },
   route: string | undefined,
   body: Record<string, unknown>,
   callerAuth?: DelegationCallerAuthContext,
@@ -312,9 +334,86 @@ export async function routeDelegationRequest(
       normalizeOptionalHostId(body.hostId);
       return handlers.api.list(attachCallerAuth(body, callerAuth) as unknown as ThreadListInput);
     }
+    case "/v1/schedule/add": {
+      const input = parseSchedule(scheduleAddSchema, body);
+      const owner = scheduleOwner(input.threadId, callerAuth);
+      return scheduleApi(handlers).add(input, owner);
+    }
+    case "/v1/schedule/list": {
+      const input = parseSchedule(scheduleTargetSchema, body);
+      scheduleOwner(input.threadId, callerAuth);
+      return scheduleApi(handlers).list(input);
+    }
+    case "/v1/schedule/get": {
+      const input = parseSchedule(scheduleIdSchema, body);
+      scheduleOwner(input.threadId, callerAuth);
+      const result = await scheduleApi(handlers).get(input);
+      if (result === undefined)
+        throw new DelegationControlError("INVALID_ARGUMENT", "Thread schedule was not found", {
+          scheduleCode: "SCHEDULE_NOT_FOUND",
+        });
+      return result;
+    }
+    case "/v1/schedule/cancel": {
+      const input = parseSchedule(scheduleIdSchema, body);
+      scheduleOwner(input.threadId, callerAuth);
+      const result = await scheduleApi(handlers).cancel(input);
+      if (result === undefined)
+        throw new DelegationControlError("INVALID_ARGUMENT", "Thread schedule was not found", {
+          scheduleCode: "SCHEDULE_NOT_FOUND",
+        });
+      return result;
+    }
     default:
       throw new DelegationControlError("INVALID_ARGUMENT", "Unknown Runtime control route");
   }
+}
+
+function parseSchedule<T>(
+  schema: {
+    safeParse(
+      value: unknown,
+    ):
+      | { success: true; data: T }
+      | { success: false; error: { issues: Array<{ message: string }> } };
+  },
+  value: unknown,
+): T {
+  const result = schema.safeParse(value);
+  if (result.success) return result.data;
+  throw new DelegationControlError(
+    "INVALID_ARGUMENT",
+    result.error.issues[0]?.message ?? "Invalid schedule request",
+  );
+}
+
+function scheduleApi(handlers: { scheduleApi?: ScheduleApi }): ScheduleApi {
+  if (!handlers.scheduleApi)
+    throw new DelegationControlError("UNSUPPORTED", "Thread schedules are unavailable");
+  return handlers.scheduleApi;
+}
+
+function scheduleOwner(
+  threadId: string,
+  callerAuth: DelegationCallerAuthContext | undefined,
+): string {
+  if (callerAuth?.kind === "external-client") {
+    if (callerAuth.client !== LOCAL_CLI_CLIENT_NAME)
+      throw new DelegationControlError(
+        "FORBIDDEN",
+        "Named external clients cannot manage Thread schedules",
+      );
+    return LOCAL_CLI_CLIENT_NAME;
+  }
+  if (callerAuth?.boundThreadId !== undefined) {
+    if (callerAuth.boundThreadId !== threadId)
+      throw new DelegationControlError(
+        "FORBIDDEN",
+        "A bound Runtime token may manage schedules only for its Thread",
+      );
+    return `bound:${callerAuth.boundThreadId}`;
+  }
+  return "host";
 }
 
 export async function startDelegationControlServer(input: {
@@ -322,6 +421,7 @@ export async function startDelegationControlServer(input: {
   api: DelegationControlApi;
   watchApi?: DelegationWatchApi;
   inventory?: HostInventory;
+  scheduleApi?: ScheduleApi;
 }): Promise<DelegationControlServer> {
   const server = createServer((request, response) => {
     void (async () => {

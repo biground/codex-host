@@ -51,6 +51,8 @@ import {
   type ThreadExportResult,
 } from "./delegation-thread-export.js";
 import { threadDelegationEnvironment } from "./bearer-token.js";
+import { assertScheduledExternal, type ScheduleAdmission } from "./thread-schedule-delivery.js";
+import type { ScheduleSendInput } from "./thread-scheduler.js";
 import { resolveDelegationConfiguration } from "./delegation-configuration.js";
 import { resolveDelegationModelArgument } from "./delegation-model-argument.js";
 import { normalizeStoredModelRef } from "./stored-model-ref.js";
@@ -178,6 +180,7 @@ export class HarnessDelegationCoordinator {
     thread: ExternalThread,
     text: string,
     turnId: string,
+    schedule?: ScheduleAdmission,
   ) => Promise<void>;
   readonly #steerExternalTurn: (thread: ExternalThread, text: string) => Promise<string>;
   readonly #notifyThreadStarted: (thread: JsonObject) => Promise<void>;
@@ -186,7 +189,10 @@ export class HarnessDelegationCoordinator {
   readonly #inspectOfficial: (input: HarnessInspectInput) => Promise<HarnessInspectResult>;
   readonly #readOfficial: (input: ThreadReadInput) => Promise<DelegationThreadSnapshot>;
   readonly #exportOfficial: ((input: ThreadExportInput) => Promise<ThreadExportResult>) | undefined;
-  readonly #sendOfficial: (input: ThreadSendInput) => Promise<ThreadSendResult>;
+  readonly #sendOfficial: (
+    input: ThreadSendInput,
+    schedule?: ScheduleAdmission,
+  ) => Promise<ThreadSendResult>;
   readonly #cancelOfficial: (input: ThreadCancelInput) => Promise<ThreadCancelResult>;
   readonly #startOfficial: (
     input: DelegationStartInput & { parentThreadId: string; cwd: string; title: string },
@@ -219,7 +225,12 @@ export class HarnessDelegationCoordinator {
       requestedThinkingOptionId?: HarnessThinkingOptionId;
       restoredState?: HarnessSessionState;
     }): ExternalThread;
-    startExternalTurn(thread: ExternalThread, text: string, turnId: string): Promise<void>;
+    startExternalTurn(
+      thread: ExternalThread,
+      text: string,
+      turnId: string,
+      schedule?: ScheduleAdmission,
+    ): Promise<void>;
     steerExternalTurn(thread: ExternalThread, text: string): Promise<string>;
     notifyThreadStarted(thread: JsonObject): Promise<void>;
     notifyTreeChanged(threadId: string): void;
@@ -227,7 +238,7 @@ export class HarnessDelegationCoordinator {
     inspectOfficial(input: HarnessInspectInput): Promise<HarnessInspectResult>;
     readOfficial(input: ThreadReadInput): Promise<DelegationThreadSnapshot>;
     exportOfficial?(input: ThreadExportInput): Promise<ThreadExportResult>;
-    sendOfficial(input: ThreadSendInput): Promise<ThreadSendResult>;
+    sendOfficial(input: ThreadSendInput, schedule?: ScheduleAdmission): Promise<ThreadSendResult>;
     cancelOfficial(input: ThreadCancelInput): Promise<ThreadCancelResult>;
     startOfficial(
       input: DelegationStartInput & { parentThreadId: string; cwd: string; title: string },
@@ -538,18 +549,40 @@ export class HarnessDelegationCoordinator {
     });
   }
 
-  async send(input: ThreadSendInput): Promise<ThreadSendResult> {
-    return this.#externalRuntime.idleRelease.runOperation(input.threadId, () => this.#send(input));
+  async send(input: ThreadSendInput, schedule?: ScheduleSendInput): Promise<ThreadSendResult> {
+    return this.#externalRuntime.idleRelease.runOperation(input.threadId, () =>
+      this.#send(input, schedule),
+    );
   }
 
-  async #send(input: ThreadSendInput): Promise<ThreadSendResult> {
+  async #send(input: ThreadSendInput, schedule?: ScheduleSendInput): Promise<ThreadSendResult> {
     if (!input.message?.trim()) {
       throw new DelegationControlError("INVALID_ARGUMENT", "Message must not be empty");
     }
+    schedule?.signal.throwIfAborted();
+    if (schedule) {
+      const stored = await this.#repository.find(input.threadId);
+      if (schedule.target.kind === "external") {
+        assertScheduledExternal(stored);
+        if (schedule.target.harnessId && stored.harnessId !== schedule.target.harnessId)
+          throw new DelegationControlError("THREAD_NOT_FOUND", "Thread ownership changed");
+      } else if (stored)
+        throw new DelegationControlError("THREAD_NOT_FOUND", "Thread ownership changed");
+    }
     const location = await this.#externalRuntime.locate(input.threadId);
-    if (location.kind === "official") return this.#sendOfficial(input);
+    if (location.kind === "official") {
+      if (schedule?.target.kind === "external")
+        throw new DelegationControlError("THREAD_NOT_FOUND", "External Thread was not found");
+      return this.#sendOfficial(input, schedule);
+    }
     if (location.kind === "error") throw externalThreadError(location.error, { notStarted: true });
-    const { thread } = await this.#resolveExternalThread(input.threadId, { notStarted: true });
+    if (schedule?.target.kind === "native")
+      throw new DelegationControlError("THREAD_NOT_FOUND", "Thread ownership changed");
+    const { thread } = await this.#resolveExternalThread(
+      input.threadId,
+      { notStarted: true },
+      schedule ? { scheduled: true } : undefined,
+    );
     if (thread.record.subagent) {
       throw new DelegationControlError("DELEGATION_FAILED", "Thread is read-only", {
         readOnly: true,
@@ -571,7 +604,7 @@ export class HarnessDelegationCoordinator {
     }
     const turnId = hostTurnIdSchema.parse(randomUUID());
     try {
-      await this.#startExternalTurn(thread, input.message, turnId);
+      await this.#startExternalTurn(thread, input.message, turnId, schedule);
     } catch (error) {
       if (error instanceof DelegationControlError) throw error;
       throw new DelegationControlError(
@@ -718,10 +751,15 @@ export class HarnessDelegationCoordinator {
   async #resolveExternalThread(
     threadId: string,
     details?: { notStarted: true },
-    options?: { touch?: boolean },
+    options?: { touch?: boolean; scheduled?: boolean },
   ) {
     const resolution = await this.#externalRuntime.resolve(threadId, options);
-    if (resolution.kind === "error") throw externalThreadError(resolution.error, details);
+    if (resolution.kind === "error") {
+      // Scheduled targets already had a persisted native identity at admission.
+      if (options?.scheduled && resolution.error.code === -32079)
+        throw new DelegationControlError("THREAD_NOT_FOUND", resolution.error.message);
+      throw externalThreadError(resolution.error, details);
+    }
     if (resolution.kind === "official") {
       // We already located an external mapping; it disappeared before resolution.
       throw new DelegationControlError("THREAD_NOT_FOUND", "Thread was not found");

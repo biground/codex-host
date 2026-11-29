@@ -1,3 +1,4 @@
+import { scheduleListResultSchema } from "@codexhost/shared-contracts";
 import type { DelegationCliCommand } from "./delegation-cli-help.js";
 import { compactDelegationOutput } from "./delegation-cli-output.js";
 import { DelegationControlError, type DelegationThreadSnapshot } from "./delegation-types.js";
@@ -15,6 +16,12 @@ function fields(value: unknown, prefix = ""): string[] {
 
 function singleLine(text: string): string {
   return text.replace(/\s*[\r\n]+\s*/gu, " ");
+}
+
+function scheduleListText(value: unknown): string {
+  const { schedules } = scheduleListResultSchema.parse(value);
+  if (schedules.length === 0) return "No schedules.";
+  return schedules.map((schedule) => fields(schedule).map(singleLine).join("   ")).join("\n");
 }
 
 function snapshotText(
@@ -72,6 +79,10 @@ export function assertDelegationTextCommand(command: string): void {
     case "thread watch":
     case "thread watches":
     case "thread list":
+    case "thread schedule add":
+    case "thread schedule list":
+    case "thread schedule get":
+    case "thread schedule cancel":
       return;
     default:
       throw new DelegationControlError(
@@ -89,6 +100,7 @@ export function textDelegationOutput(
   assertDelegationTextCommand(command);
   if (command === "thread read" || command === "thread wait")
     return snapshotText(body as DelegationThreadSnapshot, view);
+  if (command === "thread schedule list") return scheduleListText(body);
   const compact = compactDelegationOutput(command, body, view);
   if (command === "thread watches") {
     const { watches } = compact as { watches: unknown[] };

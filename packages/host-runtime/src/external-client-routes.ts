@@ -1,4 +1,4 @@
-import { routeDelegationRequest } from "./delegation-control-server.js";
+import { routeDelegationRequest, type ScheduleApi } from "./delegation-control-server.js";
 import {
   DEFAULT_LIST_LIMIT,
   DEFAULT_LIST_SORT,
@@ -176,6 +176,7 @@ export function externalClientRouter(handlers: {
   watchApi?: DelegationWatchApi;
   events?: ClientEventLog;
   inventory?: HostInventory;
+  scheduleApi?: ScheduleApi;
 }): ExternalClientRouter {
   return async (call, route, body) => {
     if (call.scope !== "dispatch" && !READ_ROUTES.has(route))

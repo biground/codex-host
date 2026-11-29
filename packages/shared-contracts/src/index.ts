@@ -622,3 +622,16 @@ export {
   normalizeOfficialCodexModelRef,
 } from "./official-codex-model-ref.js";
 export { desktopProjectDefinitions, desktopProjectPathKey } from "./desktop-project-definitions.js";
+export {
+  MAX_SCHEDULE_MESSAGE_BYTES,
+  scheduleAddSchema,
+  scheduleTargetSchema,
+  scheduleIdSchema,
+  scheduleSummarySchema,
+  scheduleListResultSchema,
+  type ScheduleAddInput,
+  type ScheduleTargetInput,
+  type ScheduleIdInput,
+  type ScheduleSummary,
+  type ScheduleListResult,
+} from "./thread-schedules.js";

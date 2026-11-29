@@ -1,5 +1,6 @@
 import type { ThreadExportInput, ThreadExportResult } from "./delegation-thread-export.js";
 import type { DelegationWorktree } from "./delegation-worktree.js";
+import type { ScheduledDelivery } from "./thread-schedule-delivery.js";
 import type { JsonObject, JsonValue, RoutedHarnessId } from "@codexhost/protocol-core";
 import type { PeerDelegationHostsResult } from "@codexhost/shared-contracts";
 import type {
@@ -416,6 +417,7 @@ export interface DelegationControlApi {
 }
 
 export interface DelegationControlRegistration extends DelegationControlApi {
+  scheduledDelivery?: ScheduledDelivery;
   executionHostId?(threadId: string): string | undefined;
   delegationParent?(threadId: string): Promise<string | undefined>;
   /** Active native Codex Thread IDs eligible to authenticate with the shared Runtime token. */

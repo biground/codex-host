@@ -101,6 +101,17 @@ Find existing Threads by workspace, or use --parent to list a Thread's delegated
 Workspace listing defaults to the caller process cwd. Default limit 25 (maximum 100), sorted created-desc.
 --parent uses Delegation relationships. --client lists what an external client started without a parent Thread. --ref lists Threads carrying that reference, newest first, across workspaces. An external client lists all workspaces unless --cwd is given. A null nextCursor ends the list.
 Compact output keeps task links, Harness, status, title, and workspace.`,
+  "thread schedule": `codexhost thread schedule add|list|get|cancel [options]
+Manage Host-persisted messages delivered to an existing Thread. In a Host-provided process, --thread may be omitted and is inferred from CODEXHOST_THREAD_ID, then CODEX_THREAD_ID. Local CLI credentials are unbound and always require an explicit --thread.
+Use --format json (default), compact or text. Named external clients are not allowed to manage schedules.`,
+  "thread schedule add": `codexhost thread schedule add [--thread <thread>] (--delay <duration> | --in <duration> | --at <timestamp> | --cron <expression>) [--tz <time-zone>] (--message <text> | --message-file <path|->) [--label <label>] [--max-runs <n>] [--misfire fire-once|skip] [--request-id <id>] [--format json|compact|text]
+Create a persistent schedule for an existing Thread. --in is an alias for --delay; durations accept milliseconds (for example 1500ms), seconds, minutes, hours and days. --tz applies only to cron expressions.`,
+  "thread schedule list": `codexhost thread schedule list [--thread <thread>] [--format json|compact|text]
+List schedules owned by a Thread.`,
+  "thread schedule get": `codexhost thread schedule get <schedule-id> [--thread <thread>] [--format json|compact|text]
+Read one schedule by ID.`,
+  "thread schedule cancel": `codexhost thread schedule cancel <schedule-id> [--thread <thread>] [--format json|compact|text]
+Cancel one schedule by ID.`,
 } as const;
 
 export type DelegationCliCommand = keyof typeof COMMAND_HELP;
@@ -134,6 +145,7 @@ export const DELEGATION_HELP = `usage:
   codexhost thread watch <thread>
   codexhost thread watches
   codexhost thread list
+  codexhost thread schedule add|list|get|cancel
   codexhost client add|list|set|remove
   codexhost events
 
@@ -169,6 +181,16 @@ export function delegationCliHelp(arguments_: readonly string[]): string | undef
         .filter(([name]) => name.startsWith(`${group} `))
         .map(([, help]) => help.split("\n")[0]);
       return `${usages.join("\n")}\n\n${COMMAND_TAIL}\n`;
+    }
+  }
+  if (group === "thread" && command === "schedule") {
+    const subcommand = rest[0];
+    if (!subcommand || subcommand === "--help" || subcommand === "-h" || subcommand === "help")
+      return `${COMMAND_HELP["thread schedule"]}\n\n${COMMAND_TAIL}\n`;
+    if (hasHelpOption(rest.slice(1))) {
+      const name = `thread schedule ${subcommand}`;
+      if (Object.hasOwn(COMMAND_HELP, name))
+        return `${COMMAND_HELP[name as DelegationCliCommand]}\n\n${COMMAND_TAIL}\n`;
     }
   }
   if (hasHelpOption(rest)) {

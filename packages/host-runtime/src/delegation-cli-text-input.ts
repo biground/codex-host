@@ -10,6 +10,7 @@ export async function resolveCliTextInput(
   options: ReadonlyMap<string, string>,
   name: "--task" | "--message",
   stdin: Readable & { isTTY?: boolean } = process.stdin,
+  textOptions?: { preserveTrailingNewline?: boolean },
 ): Promise<string | undefined> {
   const fileOption = `${name}-file`;
   const file = options.get(fileOption);
@@ -45,9 +46,8 @@ export async function resolveCliTextInput(
       `Cannot read ${fileOption} ${JSON.stringify(file)}: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
-  const text = Buffer.concat(chunks)
-    .toString("utf8")
-    .replace(/\r?\n$/u, "");
+  const decoded = Buffer.concat(chunks).toString("utf8");
+  const text = textOptions?.preserveTrailingNewline ? decoded : decoded.replace(/\r?\n$/u, "");
   if (!text.trim())
     throw new DelegationControlError("INVALID_ARGUMENT", `${fileOption} input must not be empty`);
   return text;

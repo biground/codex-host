@@ -78,6 +78,7 @@ import { HostReleaseAnnouncement } from "./release-announcement.js";
 import { HostProductTelemetry } from "./product-telemetry.js";
 import { ModelPriceCatalog, defaultModelPriceDirectory } from "./model-prices.js";
 import { UsageStatistics } from "./usage-statistics.js";
+import { ThreadScheduler } from "./thread-scheduler.js";
 import {
   runLocalDesktopBridge,
   connectLocalSharedExternalHost,
@@ -211,10 +212,12 @@ export function delegationCliEnvironment(
 export async function prepareDelegationRuntime(input: {
   environment: NodeJS.ProcessEnv;
   hostRuntimePath?: string;
+  enableSchedules?: boolean;
   createHost(
     environment: NodeJS.ProcessEnv,
     onDelegationApi: (api: DelegationControlRegistration) => (() => void) | undefined,
     registry: DelegationControlRegistry,
+    scheduler: ThreadScheduler | undefined,
   ): Promise<number>;
 }): Promise<number> {
   const diagnoseWatch = (error: unknown) =>
@@ -243,10 +246,19 @@ export async function prepareDelegationRuntime(input: {
   });
   const token = randomBytes(32).toString("hex");
   const inventory = new HostInventory(input.environment);
+  const scheduler = input.enableSchedules
+    ? new ThreadScheduler({
+        directory: path.join(codexhostDataDirectory(input.environment), "schedules"),
+        target: (threadId) => registry.scheduleTarget(threadId),
+        send: (request) => registry.sendScheduled(request),
+        diagnose: (error) => process.stderr.write(`codexhost schedule: ${String(error)}\n`),
+      })
+    : undefined;
   const server = await startDelegationControlServer({
     token,
     api: registry,
     watchApi: registry,
+    ...(scheduler ? { scheduleApi: scheduler } : {}),
     inventory,
   });
   const externalServer = await startExternalClients(
@@ -254,6 +266,7 @@ export async function prepareDelegationRuntime(input: {
     registry,
     events,
     inventory,
+    scheduler,
   ).then(
     (started) => {
       if (started)
@@ -285,11 +298,19 @@ export async function prepareDelegationRuntime(input: {
       process.stderr.write(`codexhost delegation Skill installation failed: ${String(error)}\n`);
     });
   try {
-    return await input.createHost(environment, (value) => registry.register(value), registry);
+    return await input.createHost(
+      environment,
+      (value) => registry.register(value),
+      registry,
+      scheduler,
+    );
   } finally {
-    registry.close();
-    await externalServer?.close();
-    await server.close();
+    try {
+      await scheduler?.stop();
+    } finally {
+      registry.close();
+      await Promise.all([externalServer?.close(), server.close()]);
+    }
   }
 }
 
@@ -298,6 +319,7 @@ async function startExternalClients(
   registry: DelegationControlRegistry,
   events: ClientEventLog,
   inventory: HostInventory,
+  scheduler?: ThreadScheduler,
 ): Promise<ExternalClientServer | undefined> {
   const port = externalClientPort(environment);
   if (port === undefined) return undefined;
@@ -306,6 +328,7 @@ async function startExternalClients(
   const route = externalClientRouter({
     api: registry,
     watchApi: registry,
+    ...(scheduler ? { scheduleApi: scheduler } : {}),
     events,
     inventory,
   });
