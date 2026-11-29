@@ -18,6 +18,7 @@ import { join, resolve } from "node:path";
 import {
   THREAD_ARCHIVE_CONFIRM_METHOD,
   THREAD_HANDOFF_METHOD,
+  THREAD_WATCHING_READ_METHOD,
   clientThreadPinsSchema,
   type ClientThreadSnapshot,
   type ClientWorkspaceSnapshot,
@@ -67,6 +68,7 @@ const exec = promisify(execFile);
 const METHODS = new Set([
   THREAD_ARCHIVE_CONFIRM_METHOD,
   "codexhost/thread/tree/read",
+  THREAD_WATCHING_READ_METHOD,
   "codexhost/thread/pins/list",
   "codexhost/thread/sections/list",
   "codexhost/thread/sections/move",

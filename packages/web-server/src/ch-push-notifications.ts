@@ -18,6 +18,7 @@ export interface ChPushNotificationOptions {
   hasListeners?: () => boolean;
   /** Maps a Host threadId to the client-facing session/tag ID (e.g. remoteSessionId for Peers). */
   sessionId?: (threadId: string) => string;
+  canDeliver?: (owner: string | undefined, cwd: string | undefined) => boolean;
 }
 
 /** Push follows the shared Host, not browser history subscriptions. Only terminal
@@ -26,6 +27,7 @@ export class ChPushNotifications {
   private readonly unsubscribe: () => void;
   private readonly onNotification: ((message: PushMessage) => void) | undefined;
   private readonly hasOnlineListeners: () => boolean;
+  private readonly canDeliver: ChPushNotificationOptions["canDeliver"];
   private readonly mapSessionId: (threadId: string) => string;
   private readonly reads = new Map<string, Promise<void>>();
   private readonly delivered = new Set<string>();
@@ -43,6 +45,7 @@ export class ChPushNotifications {
     this.onNotification = options.onNotification;
     this.hasOnlineListeners =
       options.hasListeners ?? (options.onNotification ? () => true : () => false);
+    this.canDeliver = options.canDeliver;
     this.mapSessionId = options.sessionId ?? ((threadId) => threadId);
     this.unsubscribe = host.subscribe((event) => this.receive(event));
   }
@@ -151,7 +154,10 @@ export class ChPushNotifications {
         }
       }
       if (this.push.subscriptionCount > 0) {
-        await this.push.notify(fullMessage);
+        const canDeliver = this.canDeliver;
+        if (canDeliver)
+          await this.push.notify(fullMessage, (owner) => canDeliver(owner, snapshot.thread.cwd));
+        else await this.push.notify(fullMessage);
       }
     }
   }
