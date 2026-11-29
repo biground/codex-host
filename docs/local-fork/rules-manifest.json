@@ -3,14 +3,20 @@
   "renamedFrom": "fork/agy-background-wake",
   "upstreamBase": "v0.30.0",
   "upstreamCommit": "d55bf50d37d390895c9f8f8d6d0364b5a5c3b2e5",
-  "sourceCodeCommit": "5cbfe9df2f2387a612ddead4213df86f5cd79835",
-  "capturedAt": "2026-11-24T15:37:18.178330+00:00",
+  "sourceCodeCommit": "01b54dff3bd16404bda7a02de5ef0be49ffd4f6e",
+  "integratedRemoteCommits": [
+    "b1d02c506842dccf9c040c3981b7a295cc48ca8b",
+    "627e05e516993fd7dce7621a60490414c38e3d8c",
+    "14030cda9c10c0f4c97fc0a86e7e38681223854d",
+    "53c5b3d6ad63e058ff19ba524fe70000d579c6df"
+  ],
+  "capturedAt": "2026-11-29T10:43:50.205Z",
   "normalization": "UTF-8 without BOM; LF line endings; one terminal newline. Source hashes preserve original bytes.",
   "files": [
     {
       "path": "docs/local-fork/workspace-AGENTS.md",
-      "bytes": 7319,
-      "sha256": "0759ae189d46af52290650b4f6c18cf65e02efd6ff621e3d25b7b2f6153aef62",
+      "bytes": 12173,
+      "sha256": "7aece3165a68c505d07889ccd9350e1e22941744ca21e6bec05e7be49f95aa6d",
       "sourceSha256": "f8bcc47d6ea771c77f781e87d9f80c6fe35d52f13cc30b6d589bc4915091f814"
     },
     {
@@ -21,9 +27,9 @@
     },
     {
       "path": "docs/local-fork/build-and-apply-agy-background-wake.mjs",
-      "bytes": 7652,
-      "sha256": "023bebd10cd5c4d8bfda5bfa6cf71d446cd578369fb740094ccae1f59044842f",
-      "sourceSha256": "023bebd10cd5c4d8bfda5bfa6cf71d446cd578369fb740094ccae1f59044842f"
+      "bytes": 9930,
+      "sha256": "676c53ee2ae3d4a4f24ccf22205cb7692822ffc932ea8e9731adf9ab455260a5",
+      "sourceSha256": "676c53ee2ae3d4a4f24ccf22205cb7692822ffc932ea8e9731adf9ab455260a5"
     },
     {
       "path": ".agents/skills/ponytail/SKILL.md",

@@ -13,6 +13,9 @@
 | `759669cac` | Web 和 Desktop《监听中》提示 | 上游无 `codexhost/thread/watching/{read,updated}` 通知与双端提示。 |
 | `8ed3af617` | 侧栏轻量推导与标题缓存 | 上游 #1187 已吸收共享 `deriveThreadForest()`；分叉保留 `deriveThreadStructure()` 与 `threadReferenceOf()` 的缓存。 |
 | `add99eb6c` | 共享 Host 持久化调度器 | 上游由 Desktop 执行官方 `localAutomations`。独立共享 Host 的调度、重启补发与冷态 Thread 恢复留在分叉。 |
+| `627e05e51`（远端原提交） | `codexhostAccess` 次级远程访问权限策略扩展点与 `plugins/web-scoped-access` 独立 Web 扩展 | v0.30.0 的 Web packaging API 可直接复用；插件只生成到独立 staging 目录，手动安装与校验，不随 app 自动启用。 |
+
+远端 `53c5b3d6a` 的 scoped-access 与鉴权修复已归拢到 `42bd6a030`。断联探测补丁由 `01b54dff3` 补齐。
 
 换机维护所需的规则随本分支保存：
 
@@ -20,7 +23,7 @@
 - [工作区规则](workspace-AGENTS.md)：主分支保持纯净、活跃分叉注册表、升级重放步骤、验证命令与上游替代判定条件。这里保存的是父级工作区规则，表内路径以父级工作区为基准。
 - [用户全局规则快照](global-AGENTS.md)：用户级协作、模型路由、备份和 Git 约定。该快照含旧机项目路径与工具路径，新机器按实际目录调整；放在本目录不会自动替换新机器的用户级配置。
 - 仓库 `.agents/skills/` 中补存 `ponytail`、`grill-me`、`codexhost-delegation`、`test-driven-development`、`systematic-debugging`、`verification-before-completion`、`humanizer-zh` 及现存支持文件。它们用于保持上述规则引用的流程可读取。
-- [构建与应用脚本](build-and-apply-agy-background-wake.mjs)：恢复到父级 `.work/` 后使用，安装记录中的分支名已同步为 `fork/codex-biground-ver`。
+- [构建与应用脚本](build-and-apply-agy-background-wake.mjs)：恢复到父级 `.work/` 后使用，安装记录中的分支名已同步为 `fork/codex-biground-ver`；同时校验 `node plugins/web-scoped-access/build.mjs`，把可手动安装的预构建扩展放到父级 `.work/staging/web-scoped-access/`，不复制进 `app/`、不自动启用。
 - [规则文件校验清单](rules-manifest.json)：记录上述规则、技能与脚本共 15 份文件的大小、保存文件 SHA-256 与原始源文件 SHA-256。文件按 UTF-8 无 BOM、LF 换行和一个末尾换行保存。原始源文件哈希保留采集时的记录。
 
 本分叉维护上表所列的定制能力。认证文件、私钥、真实会话、依赖目录、运行日志、安装目录和本机备份未打包；新机器需自行登录与安装依赖。
@@ -86,16 +89,19 @@ Set-Location agy-background-wake
 npm.cmd ci
 npm.cmd run build:typescript
 npm.cmd run build:renderer
+node --import tsx apps/web-ui/scripts/build.ts
 npm.cmd run typecheck
 npm.cmd run lint
-node --import tsx --test packages/web-server/test/ch-watching.test.ts apps/web-ui/packages/client/ui-workspace/test/thread-tree.test.ts apps/web-ui/packages/client/ui-workspace/test/sidebar-window.test.ts
-npx.cmd vitest run --config tests/vitest.config.js packages/host-runtime/test/thread-schedule-time.test.ts packages/host-runtime/test/thread-schedule-store.test.ts packages/host-runtime/test/thread-scheduler.test.ts packages/host-runtime/test/thread-schedule-routes.test.ts packages/host-runtime/test/app-server-host.schedule.test.ts packages/shared-contracts/test/thread-schedules.test.ts packages/adapters/antigravity/test/background-tasks.test.ts packages/host-runtime/test/app-server-host.watching.test.ts packages/renderer-extension/test/renderer-watching.test.ts apps/web-ui/packages/client/ui-codexhost/test/session-watching.test.ts tests/release/host-bundle.test.mjs
+node plugins/web-scoped-access/build.mjs
+node --import tsx --test packages/web-server/test/ch-watching.test.ts packages/web-server/test/access-policy.test.ts packages/web-server/test/scoped-access-plugin.test.ts packages/web-server/test/push.test.ts packages/web-server/test/workspace-file-actions.test.ts packages/web-server/test/remote-peer-workspace-files.test.ts packages/web-server/test/relay-authenticated-access.test.ts apps/web-ui/packages/client/ui-workspace/test/thread-tree.test.ts apps/web-ui/packages/client/ui-workspace/test/sidebar-window.test.ts
+npx.cmd vitest run --config tests/vitest.config.js packages/host-runtime/test/thread-schedule-time.test.ts packages/host-runtime/test/thread-schedule-store.test.ts packages/host-runtime/test/thread-scheduler.test.ts packages/host-runtime/test/thread-schedule-routes.test.ts packages/host-runtime/test/app-server-host.schedule.test.ts packages/shared-contracts/test/thread-schedules.test.ts packages/adapters/antigravity/test/background-tasks.test.ts packages/harness-broker/test/validation-background.test.ts packages/host-runtime/test/app-server-host.watching.test.ts packages/renderer-extension/test/renderer-watching.test.ts apps/web-ui/packages/client/ui-codexhost/test/session-watching.test.ts apps/web-ui/packages/client/ui-chat/test/transcript-virtualization.test.ts apps/web-ui/packages/client/ui-chat/test/chat-scroll.test.ts tests/release/host-bundle.test.mjs
 Set-Location ..
 node .work/build-and-apply-agy-background-wake.mjs --stage-only
 node .work/staging/agy-background-wake-app/host-runtime.mjs --codexhost-delegation-cli thread schedule --help
+Get-ChildItem .work/staging/web-scoped-access/lib/index.js, .work/staging/web-scoped-access/lib/client.js
 ```
 
-脚本构建 Windows x64 的 `app/` 覆盖产物。安装时先将全局 `@codexhost/cli` 和配套平台包升级到 `v0.30.0`，再应用同版本的分叉资源。`v0.30.0` 的 npm 发布包包含新增的 Windows 截图助手，以及与 Host 配套的 Launcher、Desktop shell 和 Updater。混用 `0.27.0` 原生程序会缺少 managed window 及更新请求处理能力。默认安装路径来自旧机器，应用前必须将 `CODEXHOST_LIVE_APP_DIR` 设置为新机器核对过的 CodexHost `app` 绝对路径。先按工作区规则备份原始安装目录并记录 SHA-256，再在 Host 没有在途任务时应用：
+脚本构建 Windows x64 的 `app/` 覆盖产物，并在 `.work/staging/web-scoped-access/` 生成可供 Web 界面手动安装/校验的独立扩展包；该扩展不进入 `app/`、不自动启用。安装时先将全局 `@codexhost/cli` 和配套平台包升级到 `v0.30.0`，再应用同版本的分叉资源。`v0.30.0` 的 npm 发布包包含新增的 Windows 截图助手，以及与 Host 配套的 Launcher、Desktop shell 和 Updater。混用 `0.27.0` 原生程序会缺少 managed window 及更新请求处理能力。默认安装路径来自旧机器，应用前必须将 `CODEXHOST_LIVE_APP_DIR` 设置为新机器核对过的 CodexHost `app` 绝对路径。先按工作区规则备份原始安装目录并记录 SHA-256，再在 Host 没有在途任务时应用：
 
 ```powershell
 # 将下列示例替换为已经核对的真实安装目录。
