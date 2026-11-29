@@ -4,13 +4,15 @@
 
 ## 源码与规则范围
 
-上游基线为 `origin/main`（提交 `466d54c8f`，基于 `v0.27.0` + 1 个提交）。分叉包含以下三项已提交实现（其中侧栏共享 `deriveThreadForest()` 已被上游 PR #1187 吸收，保留轻量化 `deriveThreadStructure()` 与标题归一化缓存）：
+上游基线为 `v0.30.0`（`d55bf50d37d390895c9f8f8d6d0364b5a5c3b2e5`）。
 
-| 提交 | 内容 |
-| --- | --- |
-| `43afa98d3` | Antigravity 脱离后台任务跟踪、日志追加、自唤醒与恢复。 |
-| `96d07b64a` | 防止后台任务未结清就结束委派；Web、Desktop 展示《监听中》。 |
-| `6839ce33a` | 保留轻量化 `deriveThreadStructure()` 推导与 `threadReferenceOf()` 标题归一化缓存。 |
+| 提交 | 定制能力 | v0.30.0 上游替代核查 |
+| --- | --- | --- |
+| `591f27886` | Antigravity 后台任务跟踪、自唤醒与断联恢复 | 上游 #1166 支持 prompt 内 wake 回放，cfef4336d 避免关闭 ACP 时取消原生后台任务。分叉保留 `task-*` 跟踪、日志追加、唤醒租期与悬空结果恢复。 |
+| `759669cac` | 防委派早退 | 上游 #1096 覆盖前台及 steer 后的活动 Turn。脱离后台任务结清前仍需分叉维持委派状态，并延迟 `thread watch` 回调。 |
+| `759669cac` | Web 和 Desktop《监听中》提示 | 上游无 `codexhost/thread/watching/{read,updated}` 通知与双端提示。 |
+| `8ed3af617` | 侧栏轻量推导与标题缓存 | 上游 #1187 已吸收共享 `deriveThreadForest()`；分叉保留 `deriveThreadStructure()` 与 `threadReferenceOf()` 的缓存。 |
+| `add99eb6c` | 共享 Host 持久化调度器 | 上游由 Desktop 执行官方 `localAutomations`。独立共享 Host 的调度、重启补发与冷态 Thread 恢复留在分叉。 |
 
 换机维护所需的规则随本分支保存：
 
@@ -19,9 +21,9 @@
 - [用户全局规则快照](global-AGENTS.md)：用户级协作、模型路由、备份和 Git 约定。该快照含旧机项目路径与工具路径，新机器按实际目录调整；放在本目录不会自动替换新机器的用户级配置。
 - 仓库 `.agents/skills/` 中补存 `ponytail`、`grill-me`、`codexhost-delegation`、`test-driven-development`、`systematic-debugging`、`verification-before-completion`、`humanizer-zh` 及现存支持文件。它们用于保持上述规则引用的流程可读取。
 - [构建与应用脚本](build-and-apply-agy-background-wake.mjs)：恢复到父级 `.work/` 后使用，安装记录中的分支名已同步为 `fork/codex-biground-ver`。
-- [规则文件校验清单](rules-manifest.json)：记录上述规则、技能与脚本共 15 份文件的大小、保存文件 SHA-256 与原始源文件 SHA-256。为符合仓库约定，仅统一 UTF-8、LF 换行及文件末尾空行；规则正文已逐份核对一致。
+- [规则文件校验清单](rules-manifest.json)：记录上述规则、技能与脚本共 15 份文件的大小、保存文件 SHA-256 与原始源文件 SHA-256。文件按 UTF-8 无 BOM、LF 换行和一个末尾换行保存。原始源文件哈希保留采集时的记录。
 
-本次只推送这条主分叉。其他工作树和独立扩展没有合并进来。认证文件、私钥、真实会话、依赖目录、运行日志、安装目录和本机备份未打包；新机器需自行登录与安装依赖。
+本分叉维护上表所列的定制能力。认证文件、私钥、真实会话、依赖目录、运行日志、安装目录和本机备份未打包；新机器需自行登录与安装依赖。
 
 ## 在另一台机器恢复
 
@@ -87,12 +89,13 @@ npm.cmd run build:renderer
 npm.cmd run typecheck
 npm.cmd run lint
 node --import tsx --test packages/web-server/test/ch-watching.test.ts apps/web-ui/packages/client/ui-workspace/test/thread-tree.test.ts apps/web-ui/packages/client/ui-workspace/test/sidebar-window.test.ts
-npx.cmd vitest run --config tests/vitest.config.js packages/adapters/antigravity/test/background-tasks.test.ts packages/host-runtime/test/app-server-host.watching.test.ts packages/renderer-extension/test/renderer-watching.test.ts apps/web-ui/packages/client/ui-codexhost/test/session-watching.test.ts
+npx.cmd vitest run --config tests/vitest.config.js packages/host-runtime/test/thread-schedule-time.test.ts packages/host-runtime/test/thread-schedule-store.test.ts packages/host-runtime/test/thread-scheduler.test.ts packages/host-runtime/test/thread-schedule-routes.test.ts packages/host-runtime/test/app-server-host.schedule.test.ts packages/shared-contracts/test/thread-schedules.test.ts packages/adapters/antigravity/test/background-tasks.test.ts packages/host-runtime/test/app-server-host.watching.test.ts packages/renderer-extension/test/renderer-watching.test.ts apps/web-ui/packages/client/ui-codexhost/test/session-watching.test.ts tests/release/host-bundle.test.mjs
 Set-Location ..
 node .work/build-and-apply-agy-background-wake.mjs --stage-only
+node .work/staging/agy-background-wake-app/host-runtime.mjs --codexhost-delegation-cli thread schedule --help
 ```
 
-脚本目前构建 Windows x64 发布资源。默认安装路径来自旧机器；应用前必须将 `CODEXHOST_LIVE_APP_DIR` 设置为新机器核对过的 CodexHost `app` 绝对路径。先按工作区规则备份原始安装目录并记录 SHA-256，再在 Host 没有在途任务时应用：
+脚本构建 Windows x64 的 `app/` 覆盖产物。安装时先将全局 `@codexhost/cli` 和配套平台包升级到 `v0.30.0`，再应用同版本的分叉资源。`v0.30.0` 的 npm 发布包包含新增的 Windows 截图助手，以及与 Host 配套的 Launcher、Desktop shell 和 Updater。混用 `0.27.0` 原生程序会缺少 managed window 及更新请求处理能力。默认安装路径来自旧机器，应用前必须将 `CODEXHOST_LIVE_APP_DIR` 设置为新机器核对过的 CodexHost `app` 绝对路径。先按工作区规则备份原始安装目录并记录 SHA-256，再在 Host 没有在途任务时应用：
 
 ```powershell
 # 将下列示例替换为已经核对的真实安装目录。
@@ -102,4 +105,4 @@ node .work/build-and-apply-agy-background-wake.mjs --apply-only
 
 `--stage-only` 只准备产物；`--apply-only` 会替换安装资源并校验 SHA-256，不创建原版备份，也不会自动重启 Host。应用后按需重启 Host 并重开 Desktop、刷新 Web。macOS、Linux 或非 x64 目标需先适配脚本的平台与资源检查，不能直接沿用此安装步骤。
 
-后续升级遵循[工作区规则](workspace-AGENTS.md)：先检查上游是否同时覆盖后台任务跟踪、防委派早退、双端监听提示和侧栏优化；仍有缺项时在独立分叉重放，并完成注册表要求的构建、检查和定向测试后再应用。相同基线仅改分支名和续接文档时无需重放源码。
+后续升级遵循[工作区规则](workspace-AGENTS.md)：先检查上游是否同时覆盖后台任务跟踪、防委派早退、双端监听提示、侧栏优化和独立共享 Host 调度；仍有缺项时在独立分叉重放，并完成注册表要求的构建、检查和定向测试后再应用。相同基线仅改分支名和续接文档时无需重放源码。

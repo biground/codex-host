@@ -1,15 +1,16 @@
 {
   "branch": "fork/codex-biground-ver",
   "renamedFrom": "fork/agy-background-wake",
-  "upstreamBase": "v0.25.1",
-  "sourceCodeCommit": "78811b5c4cb69d654553aae4e32cea18456e444f",
+  "upstreamBase": "v0.30.0",
+  "upstreamCommit": "d55bf50d37d390895c9f8f8d6d0364b5a5c3b2e5",
+  "sourceCodeCommit": "5cbfe9df2f2387a612ddead4213df86f5cd79835",
   "capturedAt": "2026-11-24T15:37:18.178330+00:00",
   "normalization": "UTF-8 without BOM; LF line endings; one terminal newline. Source hashes preserve original bytes.",
   "files": [
     {
       "path": "docs/local-fork/workspace-AGENTS.md",
-      "bytes": 7228,
-      "sha256": "a572d58c22abd711021fa9820f0f4e9bc223be98029782d8602f144001cddc39",
+      "bytes": 7319,
+      "sha256": "0759ae189d46af52290650b4f6c18cf65e02efd6ff621e3d25b7b2f6153aef62",
       "sourceSha256": "f8bcc47d6ea771c77f781e87d9f80c6fe35d52f13cc30b6d589bc4915091f814"
     },
     {
@@ -20,9 +21,9 @@
     },
     {
       "path": "docs/local-fork/build-and-apply-agy-background-wake.mjs",
-      "bytes": 7650,
-      "sha256": "183547622816d3765743f3a3bd53f9fc926461247b3b52d2306f33d670fe1a2e",
-      "sourceSha256": "183547622816d3765743f3a3bd53f9fc926461247b3b52d2306f33d670fe1a2e"
+      "bytes": 7652,
+      "sha256": "023bebd10cd5c4d8bfda5bfa6cf71d446cd578369fb740094ccae1f59044842f",
+      "sourceSha256": "023bebd10cd5c4d8bfda5bfa6cf71d446cd578369fb740094ccae1f59044842f"
     },
     {
       "path": ".agents/skills/ponytail/SKILL.md",
