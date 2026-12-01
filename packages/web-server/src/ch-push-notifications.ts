@@ -11,6 +11,21 @@ const INTERACTION_METHODS = new Set([
   "codexhost/thread/questions/updated",
 ]);
 
+export function isSubagentSnapshotThread(thread: Record<string, unknown>): boolean {
+  if (typeof thread.parentThreadId === "string" && thread.parentThreadId.trim().length > 0) {
+    return true;
+  }
+  const source = thread.source;
+  return (
+    typeof source === "object" &&
+    source !== null &&
+    !Array.isArray(source) &&
+    "subAgent" in source &&
+    (source as { subAgent?: unknown }).subAgent !== undefined &&
+    (source as { subAgent?: unknown }).subAgent !== null
+  );
+}
+
 export interface ChPushNotificationOptions {
   /** Invoked for every deduplicated notification, e.g. to broadcast to online EventHub clients. */
   onNotification?: (message: PushMessage) => void;
@@ -22,6 +37,10 @@ export interface ChPushNotificationOptions {
   roomId?: (roomId: string) => string;
   /** Optional scoped-access filter controlling whether a push owner may receive a notification. */
   canDeliver?: (owner: string | undefined, cwd: string | undefined) => boolean;
+  /** Returns true when notifications from delegated/subagent threads should be suppressed. */
+  suppressSubagentNotifications?: () => boolean;
+  /** Optional fallback check against Host thread-tree metadata for delegated child threads. */
+  isSubagentThread?: (threadId: string) => boolean | Promise<boolean>;
 }
 
 /** Push follows the shared Host, not browser history subscriptions. Only terminal
@@ -35,6 +54,9 @@ export class ChPushNotifications {
   private readonly canDeliver:
     | ((owner: string | undefined, cwd: string | undefined) => boolean)
     | undefined;
+  private readonly shouldSuppressSubagentNotifications: () => boolean;
+  private readonly checkSubagentThread:
+    ((threadId: string) => boolean | Promise<boolean>) | undefined;
   private readonly reads = new Map<string, Promise<void>>();
   private readonly delivered = new Set<string>();
   private epoch: string | undefined;
@@ -54,6 +76,9 @@ export class ChPushNotifications {
     this.mapSessionId = options.sessionId ?? ((threadId) => threadId);
     this.mapRoomId = options.roomId ?? ((roomId) => roomId);
     this.canDeliver = options.canDeliver;
+    this.shouldSuppressSubagentNotifications =
+      options.suppressSubagentNotifications ?? (() => false);
+    this.checkSubagentThread = options.isSubagentThread;
     this.unsubscribe = host.subscribe((event) => this.receive(event));
   }
 
@@ -121,6 +146,13 @@ export class ChPushNotifications {
     if (!this.current(generation) || !this.shouldNotify()) return;
     const snapshot = await this.host.snapshot(event.threadId, { truncateToolOutput: true });
     if (!this.current(generation) || snapshot.cursor.epoch !== event.cursor.epoch) return;
+    if (this.shouldSuppressSubagentNotifications()) {
+      if (isSubagentSnapshotThread(snapshot.thread)) return;
+      if (this.checkSubagentThread !== undefined) {
+        const subagent = await this.checkSubagentThread(event.threadId);
+        if (!this.current(generation) || subagent) return;
+      }
+    }
     const title = threadListTitle({ ...snapshot.thread, id: event.threadId });
     const sessionId = this.mapSessionId(event.threadId);
     const rawRoomId = event.type === "group-turn-notification" ? event.roomId : undefined;

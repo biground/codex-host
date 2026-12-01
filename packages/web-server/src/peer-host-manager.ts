@@ -77,7 +77,11 @@ export interface PeerHostManagerOptions {
     promptTimeoutMs?: number;
   };
   /** Optional hook attaching to each enabled Peer's realtime channel; returns a cleanup callback. */
-  onPeerRealtime?: (hostId: string, realtime: NonNullable<ChHostClient["realtime"]>) => () => void;
+  onPeerRealtime?: (
+    hostId: string,
+    realtime: NonNullable<ChHostClient["realtime"]>,
+    host: ChHostClient,
+  ) => () => void;
   relayPoll?: { intervalMs: number; timeoutMs: number };
   /** Optional cached latest stable release resolver shared across all configured peers. */
   latestRelease?: PeerLatestReleaseCache;
@@ -480,7 +484,7 @@ export class PeerHostManager {
       if (this.onPeerRealtime) {
         this.peerRealtimeCleanups.set(
           record.peerId,
-          this.onPeerRealtime(next.hostId, host.realtime),
+          this.onPeerRealtime(next.hostId, host.realtime, host),
         );
       }
     }
