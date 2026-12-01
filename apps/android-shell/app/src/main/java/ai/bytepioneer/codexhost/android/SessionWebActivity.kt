@@ -43,12 +43,17 @@ import ai.bytepioneer.codexhost.android.core.HostProfile
 import ai.bytepioneer.codexhost.android.core.NetworkLossAction
 import ai.bytepioneer.codexhost.android.core.Origin
 import ai.bytepioneer.codexhost.android.core.RelayV2Profile
+import ai.bytepioneer.codexhost.android.core.RemoteNotificationMessage
+import ai.bytepioneer.codexhost.android.core.RemoteNotificationProtocol
 import ai.bytepioneer.codexhost.android.core.RenderProcessRecovery
 import ai.bytepioneer.codexhost.android.core.SessionAuthRecovery
 import ai.bytepioneer.codexhost.android.core.SessionNetworkRecovery
 import ai.bytepioneer.codexhost.android.core.SpkiPinVerifier
 import ai.bytepioneer.codexhost.android.core.WebChromeTheme
 import ai.bytepioneer.codexhost.android.core.WebChromeThemeParser
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.progressindicator.CircularProgressIndicator
@@ -94,6 +99,69 @@ internal class SessionWebActivity : NativeActivity() {
                 if (isFinishing || isDestroyed || web == null) return@runOnUiThread
                 pendingWebChromeTheme = parsed
                 if (!cover.isVisible) applyWebChromeTheme(parsed)
+            }
+        }
+    }
+
+    private inner class AndroidNotificationBridge {
+        @JavascriptInterface
+        fun getStateJson(): String {
+            val permission = NotificationCenter.permissionState(this@SessionWebActivity)
+            val enabled = NotificationPreferences.isEnabled(this@SessionWebActivity) && permission == "granted"
+            return buildJsonObject {
+                put("enabled", enabled)
+                put("permission", permission)
+            }.toString()
+        }
+
+        @JavascriptInterface
+        fun requestPermission(requestId: Int) {
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                requestNotificationPermission { permission ->
+                    val js = "window.__codexhostResolveNotificationPermission && " +
+                        "window.__codexhostResolveNotificationPermission($requestId, ${JsonPrimitive(permission)});"
+                    web?.evaluateJavascript(js, null)
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun setEnabled(enabled: Boolean): Boolean {
+            if (enabled && !NotificationCenter.canPostNotifications(this@SessionWebActivity)) {
+                NotificationPreferences.setEnabled(this@SessionWebActivity, false)
+                NotificationRuntime.sync(this@SessionWebActivity)
+                return false
+            }
+            NotificationPreferences.setEnabled(this@SessionWebActivity, enabled)
+            NotificationRuntime.sync(this@SessionWebActivity)
+            return enabled
+        }
+
+        @JavascriptInterface
+        fun send(
+            kind: String?,
+            title: String?,
+            body: String?,
+            tag: String?,
+            sessionId: String?,
+        ): Boolean = NotificationCenter.postAlert(
+            context = this@SessionWebActivity,
+            hostId = id,
+            hostName = currentHostName.takeIf { it.isNotBlank() },
+            message = RemoteNotificationMessage(
+                kind = kind?.trim().orEmpty().ifEmpty { "turn" },
+                title = title?.trim().orEmpty(),
+                body = body?.trim().orEmpty(),
+                tag = tag?.trim()?.takeIf { it.isNotEmpty() },
+                sessionId = sessionId?.trim()?.takeIf { it.isNotEmpty() },
+            ),
+        )
+
+        @JavascriptInterface
+        fun openSettings() {
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) notificationSettingsSheet.show()
             }
         }
     }
@@ -174,8 +242,11 @@ internal class SessionWebActivity : NativeActivity() {
     private var appliedWebChromeTheme: WebChromeTheme? = null
     private var pendingWebChromeTheme: WebChromeTheme? = null
     private var themeSyncScriptInstalled = false
+    private var notificationsBridgeInstalled = false
+    private var pendingSessionId: String? = null
     private lateinit var id: String
     private lateinit var rootContainer: View
+    private lateinit var notificationSettingsSheet: NotificationSettingsSheet
     private lateinit var fallbackPillBar: View
     private lateinit var pillStatusDot: View
     private lateinit var pillHostName: TextView
@@ -195,6 +266,7 @@ internal class SessionWebActivity : NativeActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         id = intent.getStringExtra(EXTRA_ID).orEmpty()
+        pendingSessionId = intent.getStringExtra(EXTRA_SESSION_ID)?.trim()?.takeIf { it.isNotEmpty() }
         setContentView(R.layout.activity_session_web)
 
         rootContainer = findViewById(R.id.rootContainer)
@@ -212,6 +284,13 @@ internal class SessionWebActivity : NativeActivity() {
         coverMessage = findViewById(R.id.coverMessage)
         retry = findViewById(R.id.retryButton)
 
+        notificationSettingsSheet = NotificationSettingsSheet(
+            activity = this,
+            requestPermission = ::requestNotificationPermission,
+            activeHostForTest = { id.takeIf { it.isNotBlank() }?.let { it to currentHostName.takeIf { n -> n.isNotBlank() } } },
+            onOpenUrl = ::openInBrowser,
+        )
+
         switcherSheet = HostSwitcherSheet(
             activity = this,
             loadHosts = { store.list() },
@@ -225,6 +304,7 @@ internal class SessionWebActivity : NativeActivity() {
             onCheckUpdates = {
                 HostActions.checkForUpdates(this, { checkingUpdate }, { checkingUpdate = it }, ::openInBrowser)
             },
+            onOpenNotifications = { notificationSettingsSheet.show() },
         )
 
         findViewById<View>(R.id.hostPill).setOnClickListener { switcherSheet.show() }
@@ -255,11 +335,27 @@ internal class SessionWebActivity : NativeActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         val targetId = intent.getStringExtra(EXTRA_ID).orEmpty()
-        if (targetId.isNotBlank()) switchToHost(targetId)
+        val sessionId = intent.getStringExtra(EXTRA_SESSION_ID)?.trim()?.takeIf { it.isNotEmpty() }
+        if (targetId.isBlank()) return
+        if (targetId == id && !revoked && !failed) {
+            if (sessionId != null) {
+                if (!cover.isVisible && web != null) {
+                    dispatchNotificationClickToWeb(sessionId)
+                } else {
+                    pendingSessionId = sessionId
+                }
+            }
+            return
+        }
+        pendingSessionId = sessionId
+        switchToHost(targetId)
     }
 
     override fun onResume() {
         super.onResume()
+        NotificationForegroundService.setForegroundHostId(id)
+        NotificationRuntime.sync(this)
+        if (notificationSettingsSheet.isShowing) notificationSettingsSheet.refresh()
         refreshHostUi()
         if (reconnectOnResume && !revoked) {
             reconnectOnResume = false
@@ -268,6 +364,11 @@ internal class SessionWebActivity : NativeActivity() {
             maybeAutoReconnectOnNetwork()
         }
         ApkUpdater.resumePendingInstall(this)
+    }
+
+    override fun onPause() {
+        NotificationForegroundService.setForegroundHostId(null)
+        super.onPause()
     }
 
     private fun maybeAutoReconnectOnNetwork() {
@@ -420,7 +521,9 @@ internal class SessionWebActivity : NativeActivity() {
                 if (!isOnline()) return@launch showError(R.string.offline, retryOnNetwork = true)
                 val browser = web ?: createWebView(selected, relayV2, relayOrigin)
                 val targetUrl = relayV2?.buildUrl(selected, key = token, name = stored.profile.name)
-                    ?: selected.url.toString()
+                    ?: RemoteNotificationProtocol.buildSessionDeepLink(selected, pendingSessionId).also {
+                        pendingSessionId = null
+                    }
                 browser.loadUrl(targetUrl)
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -441,6 +544,7 @@ internal class SessionWebActivity : NativeActivity() {
         BrowserBoundary.attachProfile(view, id)
         BrowserBoundary.installCompatPolyfills(view, selected)
         themeSyncScriptInstalled = BrowserBoundary.installThemeSync(view, selected)
+        notificationsBridgeInstalled = BrowserBoundary.installNotificationsBridge(view, selected)
         BrowserBoundary.cookiesFor(id).setAcceptThirdPartyCookies(view, false)
         view.settings.apply {
             javaScriptEnabled = true
@@ -452,6 +556,7 @@ internal class SessionWebActivity : NativeActivity() {
             setSupportMultipleWindows(true)
         }
         view.addJavascriptInterface(AndroidHostSwitcherBridge(), BRIDGE_NAME)
+        view.addJavascriptInterface(AndroidNotificationBridge(), NOTIFICATION_BRIDGE_NAME)
         view.webViewClient = SessionClient(selected, relayV2, relayOrigin)
         view.webChromeClient = object : WebChromeClient() {
             override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<android.net.Uri>>, params: FileChooserParams): Boolean {
@@ -558,6 +663,13 @@ internal class SessionWebActivity : NativeActivity() {
             pendingWebChromeTheme?.let(::applyWebChromeTheme)
             if (!themeSyncScriptInstalled || appliedWebChromeTheme == null) {
                 BrowserBoundary.injectThemeSyncFallback(view)
+            }
+            if (!notificationsBridgeInstalled) {
+                BrowserBoundary.injectNotificationsBridgeFallback(view)
+            }
+            pendingSessionId?.let { sessionId ->
+                pendingSessionId = null
+                dispatchNotificationClickToWeb(sessionId)
             }
             refreshHostUi()
             scheduleFallbackPillIfUnmounted()
@@ -810,10 +922,17 @@ internal class SessionWebActivity : NativeActivity() {
         finish()
     }
 
+    private fun dispatchNotificationClickToWeb(sessionId: String) {
+        val payload = buildJsonObject { put("sessionId", sessionId) }.toString()
+        val js = "window.__codexhostDispatchNotificationClick && window.__codexhostDispatchNotificationClick($payload);"
+        web?.evaluateJavascript(js, null)
+    }
+
     private fun renameHost(profile: HostProfile) {
         if (deleting) return
         HostActions.showRenameDialog(this, profile) { name ->
             if (runCatching { store.rename(profile.id, name) }.isFailure) tell(R.string.storage_error)
+            NotificationRuntime.sync(this)
             refreshHostUi()
         }
     }
@@ -842,9 +961,17 @@ internal class SessionWebActivity : NativeActivity() {
                                 networkConfigured = false
                             }
                         }
+                        val storedBeforeDelete = runCatching { store.get(profile.id) }.getOrNull()
                         BrowserBoundary.initialize(uiExecutor)
                         BrowserBoundary.deleteProfileData(applicationContext, profile.id)
                         store.delete(profile.id)
+                        UnifiedPushCoordinator.onHostDeleted(
+                            this@SessionWebActivity,
+                            profile.id,
+                            storedBeforeDelete?.profile?.origin,
+                            storedBeforeDelete?.token,
+                        )
+                        NotificationRuntime.sync(this@SessionWebActivity)
                         val remaining = store.list()
                         if (deletingCurrent) {
                             if (remaining.isEmpty()) {
@@ -893,6 +1020,7 @@ internal class SessionWebActivity : NativeActivity() {
         clearPendingAudioPermissionRequests()
         pendingWebChromeTheme = null
         themeSyncScriptInstalled = false
+        notificationsBridgeInstalled = false
         closePopup()
         uploads.close()
         val browser = web ?: return
@@ -902,6 +1030,8 @@ internal class SessionWebActivity : NativeActivity() {
     }
 
     override fun onDestroy() {
+        NotificationForegroundService.setForegroundHostId(null)
+        notificationSettingsSheet.dismiss()
         switcherSheet.dismiss()
         fallbackJob?.cancel()
         connection?.cancel()
@@ -913,8 +1043,15 @@ internal class SessionWebActivity : NativeActivity() {
 
     companion object {
         private const val EXTRA_ID = "hostId"
+        private const val EXTRA_SESSION_ID = "sessionId"
         private const val BRIDGE_NAME = "__codexhostAndroidHostSwitcher"
+        private const val NOTIFICATION_BRIDGE_NAME = "__codexhostAndroidNotifications"
         private const val FALLBACK_WAIT_MS = 1800L
-        fun intent(context: Context, id: String) = Intent(context, SessionWebActivity::class.java).putExtra(EXTRA_ID, id)
+        fun intent(context: Context, id: String, sessionId: String? = null) =
+            Intent(context, SessionWebActivity::class.java)
+                .putExtra(EXTRA_ID, id)
+                .apply {
+                    if (!sessionId.isNullOrBlank()) putExtra(EXTRA_SESSION_ID, sessionId)
+                }
     }
 }
