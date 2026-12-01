@@ -21,7 +21,7 @@ import {
   type ObservableSnapshot,
   type SnapshotStore,
 } from "@deepseek-ai/dsh-client-store";
-import { $getRoot, type LexicalEditor } from "lexical";
+import type { LexicalEditor } from "lexical";
 import type {
   CommandClaim,
   ComposerPrimaryAction,
@@ -61,6 +61,8 @@ import { SubmitMachine } from "./machine.ts";
 import { resolveDraftInput, snapshotDraft } from "../draft.ts";
 import { DraftEditorRuntime } from "./editor/runtime.ts";
 import type { EditorProjection } from "./editor/projection.ts";
+import type { DetectSelection } from "./editor/span-map.ts";
+import { focusDraftEditor } from "./editor/view-binding.ts";
 import {
   composeAnnotatedMessage,
   type ResponseAnnotation,
@@ -1193,18 +1195,17 @@ export class SessionInputShell implements SessionInput {
    * @param placement - force the caret to the end instead.
    */
   focus(placement?: "end"): void {
-    this.editor.getRootElement()?.focus({ preventScroll: true });
-    if (placement === "end") {
-      // Native focus can put the DOM caret at the start of a replaced draft.
-      this.editor.update(
-        () => {
-          $getRoot().selectEnd();
-        },
-        { discrete: true },
-      );
-    } else {
-      this.editor.focus();
-    }
+    focusDraftEditor(this.editor, undefined, placement);
+  }
+
+  /**
+   * Restore directed detect-plane selection offsets (used during pending-draft handoff).
+   * @param selection - directed detect offsets to restore.
+   * @returns whether both endpoints mapped onto the current draft.
+   */
+  restoreSelection(selection: DetectSelection): boolean {
+    if (this.disposed) return false;
+    return this.draftEditor.selectDetectPoints(selection);
   }
 
   // ---- wiring-layer extras (not on the frozen SessionInput face) ----

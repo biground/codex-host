@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import clsx from "clsx";
+import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import type { WorkspaceId } from "@deepseek-ai/dsh-workspace/types";
 import { workspaceDisplayTitle } from "@deepseek-ai/dsh-api-workspace-controller/default-workspace";
 import type { InputState } from "../contract/input.ts";
@@ -67,6 +68,62 @@ function ConversationWidthBootstrap({ enabled }: { readonly enabled: boolean }) 
   return enabled ? <span ref={probeRef} hidden /> : null;
 }
 
+/** Transient workspace bridge held only until workspace state includes the newly created session. */
+export interface PendingWorkspaceBridge {
+  readonly workspaceId: WorkspaceId;
+  readonly fromSessionId: SessionId | undefined;
+  readonly toSessionId: SessionId | undefined;
+}
+
+/**
+ * Bridge a just-created or just-switched session's workspace target during the
+ * brief window after creation completes and before workspaceStateStream delivers
+ * the new sessionId in workspace.sessionIds.
+ */
+export function advancePendingWorkspaceBridge(
+  current: PendingWorkspaceBridge | null,
+  input: {
+    readonly activeTargetWorkspaceId: WorkspaceId | null | undefined;
+    readonly sessionId: SessionId | undefined;
+    readonly hasSessionWorkspace: boolean;
+  },
+): {
+  readonly next: PendingWorkspaceBridge | null;
+  readonly targetWorkspaceId: WorkspaceId | null | undefined;
+} {
+  const { activeTargetWorkspaceId, sessionId, hasSessionWorkspace } = input;
+  if (activeTargetWorkspaceId === null) {
+    return { next: null, targetWorkspaceId: null };
+  }
+  if (activeTargetWorkspaceId !== undefined) {
+    const next: PendingWorkspaceBridge =
+      current !== null && current.workspaceId === activeTargetWorkspaceId
+        ? sessionId !== undefined && sessionId !== current.fromSessionId
+          ? { ...current, toSessionId: sessionId }
+          : current
+        : {
+            workspaceId: activeTargetWorkspaceId,
+            fromSessionId: sessionId,
+            toSessionId: undefined,
+          };
+    return { next, targetWorkspaceId: activeTargetWorkspaceId };
+  }
+  if (sessionId === undefined || hasSessionWorkspace || current === null) {
+    return { next: null, targetWorkspaceId: undefined };
+  }
+  if (current.toSessionId === undefined) {
+    if (sessionId !== current.fromSessionId) {
+      const bound: PendingWorkspaceBridge = { ...current, toSessionId: sessionId };
+      return { next: bound, targetWorkspaceId: bound.workspaceId };
+    }
+    return { next: null, targetWorkspaceId: undefined };
+  }
+  if (current.toSessionId === sessionId) {
+    return { next: current, targetWorkspaceId: current.workspaceId };
+  }
+  return { next: null, targetWorkspaceId: undefined };
+}
+
 /**
  * Render the shared Conversation body and its occurrence-selected local Components.
  * @param props - Factory input, standard Session sources, and Conversation seats.
@@ -115,6 +172,7 @@ export function ConversationContent(props: ConversationContentProps) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [workspacePick, setWorkspacePick] = useState<{ id: WorkspaceId | null }>();
   const pickerAnchor = useRef<HTMLButtonElement>(null);
+  const pendingWorkspaceRef = useRef<PendingWorkspaceBridge | null>(null);
 
   // Publishes the two live measurements floating View chrome reads off the
   // scroll body: the seat's height as --dsh-composer-height, so controls clear
@@ -158,7 +216,13 @@ export function ConversationContent(props: ConversationContentProps) {
     sessionId === undefined
       ? undefined
       : workspaces.items.find((workspace) => workspace.sessionIds.includes(sessionId));
-  const targetWorkspaceId = workspacePick ? workspacePick.id : creatingWorkspaceId;
+  const workspaceBridge = advancePendingWorkspaceBridge(pendingWorkspaceRef.current, {
+    activeTargetWorkspaceId: workspacePick ? workspacePick.id : creatingWorkspaceId,
+    sessionId,
+    hasSessionWorkspace: sessionWorkspace !== undefined,
+  });
+  pendingWorkspaceRef.current = workspaceBridge.next;
+  const targetWorkspaceId = workspaceBridge.targetWorkspaceId;
   const targetWorkspace = workspaces.items.find(
     (workspace) => workspace.workspaceId === targetWorkspaceId,
   );
