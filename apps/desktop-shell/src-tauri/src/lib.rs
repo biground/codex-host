@@ -563,7 +563,7 @@ fn create_main_window(app: &AppHandle, initial_path: &str) -> tauri::Result<()> 
         MAIN,
         WebviewUrl::App(initial_path.trim_start_matches('/').into()),
     )
-    .title("CodexHost")
+    .title("H.D.D")
     .user_agent(&desktop_shell_user_agent())
     .inner_size(1140.0, 800.0)
     .min_inner_size(400.0, 320.0)

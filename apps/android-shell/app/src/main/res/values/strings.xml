@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">codexhost</string>
+    <string name="app_name">H.D.D</string>
     <string name="host_list">Your computers</string>
     <string name="host_list_subtitle">Tap a computer to open its workspace</string>
     <string name="host_list_empty">No computers yet. Scan the connection QR code from codexhost on your computer.</string>

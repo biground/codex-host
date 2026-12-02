@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">codexhost</string>
+    <string name="app_name">H.D.D</string>
     <string name="host_list">我的电脑</string>
     <string name="host_list_subtitle">点按电脑卡片即可进入工作区</string>
     <string name="host_list_empty">还没有添加电脑。请扫描电脑端 codexhost 的连接二维码。</string>

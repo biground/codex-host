@@ -20,7 +20,7 @@ fn run_action(
         {
             app.dialog()
                 .message(message)
-                .title("CodexHost")
+                .title("H.D.D")
                 .kind(MessageDialogKind::Error)
                 .show(|_| {});
         }
@@ -41,7 +41,7 @@ pub(crate) fn update(app: &AppHandle) {
     let app = app.clone();
     app.dialog()
         .message(prompt)
-        .title("CodexHost")
+        .title("H.D.D")
         .buttons(MessageDialogButtons::OkCancel)
         .show(move |confirmed| {
             if confirmed {
@@ -53,7 +53,7 @@ pub(crate) fn update(app: &AppHandle) {
                     };
                     app.dialog()
                         .message(message)
-                        .title("CodexHost")
+                        .title("H.D.D")
                         .kind(kind)
                         .show(|_| {});
                 });
@@ -77,7 +77,7 @@ pub(crate) fn quit(app: &AppHandle) {
                 let exit = app.clone();
                 app.dialog()
                     .message(message)
-                    .title("CodexHost")
+                    .title("H.D.D")
                     .kind(MessageDialogKind::Error)
                     .show(move |_| exit.exit(1));
             }
@@ -137,7 +137,7 @@ pub(crate) fn install(app: &AppHandle, locale: &str) -> tauri::Result<()> {
     )?;
     TrayIconBuilder::with_id("codexhost")
         .icon(Image::from_bytes(include_bytes!("../icons/tray.png"))?)
-        .tooltip("CodexHost")
+        .tooltip("H.D.D")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_tray_icon_event(|tray, event| {
