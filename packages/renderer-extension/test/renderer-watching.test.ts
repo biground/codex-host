@@ -259,7 +259,7 @@ describe("Renderer watching client, sidebar rows, and composer pill", () => {
     if (typeof window.HTMLElement.prototype.animate !== "function") {
       Object.defineProperty(window.HTMLElement.prototype, "animate", {
         configurable: true,
-        value: () => ({ cancel() {} }),
+        value: () => ({ pause() {}, play() {}, cancel() {} }),
       });
     }
     const { composer, sendButton } = createComposerFixture();
