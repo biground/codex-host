@@ -784,6 +784,7 @@ export class DelegationWatchService {
           );
         }
         removed.push({ threadId: watch.threadId, state: watch.state });
+        this.#notifyChanged();
       }
     }
     return { notifyThreadId, ...(threadId !== undefined ? { threadId } : {}), removed, inFlight };

@@ -2622,7 +2622,7 @@ export class AntigravitySession implements HarnessSession {
         ended: false,
         promptPhase: "notSubmitted",
         accounting: new AbortController(),
-        detachedToolCallIds: new Set(),
+        detachedToolCallIds: new Map(),
         emittedCompactions: new Set(),
       };
       this.#active = turn;
