@@ -300,16 +300,20 @@ describe("remote peer terminals", () => {
   });
 
   it("forwards unary terminal RPCs (agentId and sessionId) and enforces Peer whitelists end-to-end", async () => {
-    const receivedRpcCalls: Array<{ method: string; args: Record<string, unknown> }> = [];
+    const receivedRpcCalls: Array<{
+      url: string | undefined;
+      method: string;
+      args: Record<string, unknown>;
+    }> = [];
     const peerDsh: PeerTerminalsDsh = {
-      async handleApiRequest(_req, body, response) {
+      async handleApiRequest(req, body, response) {
         const parsed = JSON.parse(body) as {
           rpcId: string;
           method: string;
           payload?: { args?: Record<string, unknown> };
         };
         const args = parsed.payload?.args ?? {};
-        receivedRpcCalls.push({ method: parsed.method, args });
+        receivedRpcCalls.push({ url: req.url, method: parsed.method, args });
         const value =
           parsed.method === "terminal/environment"
             ? {
@@ -404,6 +408,7 @@ describe("remote peer terminals", () => {
       assert.equal(envJson.rpcId, "rpc-env-1");
       assert.equal(envJson.result.ok, true);
       assert.equal(envJson.result.value.cwd, "/home/dev/project");
+      assert.equal(receivedRpcCalls[0]?.url, "/api/terminal/environment");
       assert.equal(receivedRpcCalls[0]?.args.agentId, "thread-42");
 
       // 2) terminal/list rewrites sessionId (draft workspace scope)
@@ -423,6 +428,7 @@ describe("remote peer terminals", () => {
       const listJson = JSON.parse(listDone.body) as { result: { ok: boolean; value: unknown[] } };
       assert.equal(listJson.result.ok, true);
       assert.deepEqual(listJson.result.value, []);
+      assert.equal(receivedRpcCalls[1]?.url, "/api/terminal/list");
       assert.equal(receivedRpcCalls[1]?.args.sessionId, "peer-workspace:proj-1:draft1");
 
       // 3) Local session is not intercepted

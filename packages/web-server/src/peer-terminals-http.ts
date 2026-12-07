@@ -271,7 +271,14 @@ export async function servePeerTerminalsRpc(
     }
 
     response.setHeader(PEER_TERMINALS_HEADER, "1");
-    const handled = await deps.dsh.handleApiRequest(request, body, response);
+    const originalUrl = request.url;
+    request.url = `/api/${method}`;
+    let handled: boolean;
+    try {
+      handled = await deps.dsh.handleApiRequest(request, body, response);
+    } finally {
+      request.url = originalUrl;
+    }
     if (!handled && !response.headersSent && !response.destroyed) {
       sendTypertError(
         response,
