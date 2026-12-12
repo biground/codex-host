@@ -293,6 +293,7 @@ describe("Renderer watching client, sidebar rows, and composer pill", () => {
         false,
         null,
         false,
+        undefined,
         { watchCount: 1, watchTargets: ["Worker"], backgroundWork: false },
       );
       const codexPill = composer.querySelector<HTMLElement>(`[${COMPOSER_WATCHING_ATTRIBUTE}]`);
@@ -325,6 +326,7 @@ describe("Renderer watching client, sidebar rows, and composer pill", () => {
         false,
         null,
         false,
+        undefined,
         { watchCount: 0, backgroundWork: true },
       );
       const agyPill = composer.querySelector<HTMLElement>(`[${COMPOSER_WATCHING_ATTRIBUTE}]`);
@@ -348,6 +350,7 @@ describe("Renderer watching client, sidebar rows, and composer pill", () => {
         false,
         null,
         false,
+        undefined,
         null,
       );
       expect(agyPill?.hidden).toBe(true);

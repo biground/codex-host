@@ -8,7 +8,7 @@ import {
   renameSync,
   rmSync,
   statSync,
-  writeFileSync,
+  writeFileSync
 } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 var DIR_NAME = "scoped-access";
@@ -38,8 +38,7 @@ function sanitizePaths(paths) {
     if (!trimmed) continue;
     if (/[\u0000-\u001f\u007f]/u.test(trimmed))
       throw new Error("Project path contains invalid control characters.");
-    const nativePath =
-      process.platform === "win32" ? trimmed.replace(/^\/(?=[A-Za-z]:[/\\])/u, "") : trimmed;
+    const nativePath = process.platform === "win32" ? trimmed.replace(/^\/(?=[A-Za-z]:[/\\])/u, "") : trimmed;
     if (!isAbsolute(nativePath))
       throw new Error(`Project path must be an absolute path: ${trimmed}`);
     const normalized = resolve(nativePath);
@@ -57,12 +56,7 @@ function sanitizeModels(models) {
   const seen = /* @__PURE__ */ new Set();
   const out = [];
   for (const item of models) {
-    if (
-      !item ||
-      typeof item !== "object" ||
-      typeof item.provider !== "string" ||
-      typeof item.model !== "string"
-    )
+    if (!item || typeof item !== "object" || typeof item.provider !== "string" || typeof item.model !== "string")
       throw new Error("Each allowed model must specify provider and model.");
     const provider = item.provider.trim();
     const model = item.model.trim();
@@ -85,46 +79,22 @@ function sanitizeName(name2) {
 }
 function isRecord(value) {
   const entry = value;
-  return (
-    entry !== null &&
-    typeof entry === "object" &&
-    typeof entry.id === "string" &&
-    entry.id.length > 0 &&
-    typeof entry.name === "string" &&
-    typeof entry.secret === "string" &&
-    entry.secret.length >= 16 &&
-    typeof entry.enabled === "boolean" &&
-    Array.isArray(entry.allowedProjectPaths) &&
-    entry.allowedProjectPaths.every((item) => typeof item === "string") &&
-    Array.isArray(entry.allowedModels) &&
-    entry.allowedModels.every(
-      (item) =>
-        item !== null &&
-        typeof item === "object" &&
-        typeof item.provider === "string" &&
-        typeof item.model === "string",
-    ) &&
-    typeof entry.allowWorkspaceFiles === "boolean" &&
-    typeof entry.allowTerminal === "boolean" &&
-    typeof entry.createdAt === "string" &&
-    typeof entry.updatedAt === "string"
-  );
+  return entry !== null && typeof entry === "object" && typeof entry.id === "string" && entry.id.length > 0 && typeof entry.name === "string" && typeof entry.secret === "string" && entry.secret.length >= 16 && typeof entry.enabled === "boolean" && Array.isArray(entry.allowedProjectPaths) && entry.allowedProjectPaths.every((item) => typeof item === "string") && Array.isArray(entry.allowedModels) && entry.allowedModels.every(
+    (item) => item !== null && typeof item === "object" && typeof item.provider === "string" && typeof item.model === "string"
+  ) && typeof entry.allowWorkspaceFiles === "boolean" && typeof entry.allowTerminal === "boolean" && typeof entry.createdAt === "string" && typeof entry.updatedAt === "string";
 }
 function atomicWriteJson(filePath, value) {
   const dir = join(filePath, "..");
   mkdirSync(dir, { recursive: true, mode: DIR_MODE });
   const temp = `${filePath}.${randomBytes(6).toString("hex")}.tmp`;
   try {
-    writeFileSync(
-      temp,
-      `${JSON.stringify(value, null, 2)}
-`,
-      { mode: SECRET_MODE },
-    );
+    writeFileSync(temp, `${JSON.stringify(value, null, 2)}
+`, { mode: SECRET_MODE });
     renameSync(temp, filePath);
     try {
       chmodSync(filePath, SECRET_MODE);
-    } catch {}
+    } catch {
+    }
   } finally {
     if (existsSync(temp)) rmSync(temp, { force: true });
   }
@@ -169,7 +139,7 @@ var ScopedKeyStore = class {
       this.compiled = raw.keys.filter(isRecord).map((record) => ({
         record,
         credentialId: credentialIdForKey(record.id),
-        digest: sha256(record.secret),
+        digest: sha256(record.secret)
       }));
     } catch (error) {
       console.error("[scoped-access] failed to read keys.json", error);
@@ -214,7 +184,7 @@ var ScopedKeyStore = class {
       allowedProjectPaths: entry.record.allowedProjectPaths,
       allowedModels: entry.record.allowedModels,
       allowWorkspaceFiles: entry.record.allowWorkspaceFiles,
-      allowTerminal: entry.record.allowTerminal,
+      allowTerminal: entry.record.allowTerminal
     };
   }
   list() {
@@ -223,7 +193,7 @@ var ScopedKeyStore = class {
     return this.compiled.map((entry) => ({
       ...entry.record,
       credentialId: entry.credentialId,
-      lastUsedAt: usage[entry.record.id] ?? null,
+      lastUsedAt: usage[entry.record.id] ?? null
     }));
   }
   listCredentialIds() {
@@ -259,7 +229,7 @@ var ScopedKeyStore = class {
     if (this.compiled.length >= MAX_KEYS) {
       throw new Error(`At most ${MAX_KEYS} scoped access keys can be created.`);
     }
-    const now = /* @__PURE__ */ new Date().toISOString();
+    const now = (/* @__PURE__ */ new Date()).toISOString();
     const record = {
       id: randomUUID(),
       name: sanitizeName(input.name),
@@ -270,13 +240,13 @@ var ScopedKeyStore = class {
       allowWorkspaceFiles: input.allowWorkspaceFiles !== false,
       allowTerminal: input.allowTerminal === true,
       createdAt: now,
-      updatedAt: now,
+      updatedAt: now
     };
     this.save([...this.compiled.map((item) => item.record), record]);
     return {
       ...record,
       credentialId: credentialIdForKey(record.id),
-      lastUsedAt: null,
+      lastUsedAt: null
     };
   }
   update(id, patch) {
@@ -287,30 +257,18 @@ var ScopedKeyStore = class {
       ...existing.record,
       name: patch.name !== void 0 ? sanitizeName(patch.name) : existing.record.name,
       enabled: patch.enabled !== void 0 ? Boolean(patch.enabled) : existing.record.enabled,
-      allowedProjectPaths:
-        patch.allowedProjectPaths !== void 0
-          ? sanitizePaths(patch.allowedProjectPaths)
-          : existing.record.allowedProjectPaths,
-      allowedModels:
-        patch.allowedModels !== void 0
-          ? sanitizeModels(patch.allowedModels)
-          : existing.record.allowedModels,
-      allowWorkspaceFiles:
-        patch.allowWorkspaceFiles !== void 0
-          ? Boolean(patch.allowWorkspaceFiles)
-          : existing.record.allowWorkspaceFiles,
-      allowTerminal:
-        patch.allowTerminal !== void 0
-          ? Boolean(patch.allowTerminal)
-          : existing.record.allowTerminal,
-      updatedAt: /* @__PURE__ */ new Date().toISOString(),
+      allowedProjectPaths: patch.allowedProjectPaths !== void 0 ? sanitizePaths(patch.allowedProjectPaths) : existing.record.allowedProjectPaths,
+      allowedModels: patch.allowedModels !== void 0 ? sanitizeModels(patch.allowedModels) : existing.record.allowedModels,
+      allowWorkspaceFiles: patch.allowWorkspaceFiles !== void 0 ? Boolean(patch.allowWorkspaceFiles) : existing.record.allowWorkspaceFiles,
+      allowTerminal: patch.allowTerminal !== void 0 ? Boolean(patch.allowTerminal) : existing.record.allowTerminal,
+      updatedAt: (/* @__PURE__ */ new Date()).toISOString()
     };
-    this.save(this.compiled.map((item) => (item.record.id === id ? updated : item.record)));
+    this.save(this.compiled.map((item) => item.record.id === id ? updated : item.record));
     const usage = this.readUsage();
     return {
       ...updated,
       credentialId: credentialIdForKey(updated.id),
-      lastUsedAt: usage[updated.id] ?? null,
+      lastUsedAt: usage[updated.id] ?? null
     };
   }
   rotate(id) {
@@ -320,14 +278,14 @@ var ScopedKeyStore = class {
     const rotated = {
       ...existing.record,
       secret: `${SECRET_PREFIX}${randomBytes(28).toString("base64url")}`,
-      updatedAt: /* @__PURE__ */ new Date().toISOString(),
+      updatedAt: (/* @__PURE__ */ new Date()).toISOString()
     };
-    this.save(this.compiled.map((item) => (item.record.id === id ? rotated : item.record)));
+    this.save(this.compiled.map((item) => item.record.id === id ? rotated : item.record));
     const usage = this.readUsage();
     return {
       ...rotated,
       credentialId: credentialIdForKey(rotated.id),
-      lastUsedAt: usage[rotated.id] ?? null,
+      lastUsedAt: usage[rotated.id] ?? null
     };
   }
   remove(id) {
@@ -345,12 +303,10 @@ var inject = ["webServer", "codexhostAccess"];
 var ROUTE_PREFIX = "/codexhost-scoped-access";
 var MAX_BODY_BYTES = 128 * 1024;
 function writeJson(res, status, body) {
-  res
-    .writeHead(status, {
-      "content-type": "application/json; charset=utf-8",
-      "cache-control": "no-store",
-    })
-    .end(JSON.stringify(body));
+  res.writeHead(status, {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store"
+  }).end(JSON.stringify(body));
 }
 async function readJsonBody(req) {
   const chunks = [];
@@ -373,103 +329,105 @@ function apply(ctx) {
   const access = ctx.codexhostAccess;
   const store = new ScopedKeyStore(access.dataDirectory);
   ctx.effect(
-    () =>
-      access.registerProvider({
-        id: name,
-        resolveToken: (candidate) => store.resolveToken(candidate),
-        getPolicy: (credentialId) => store.getPolicy(credentialId),
-        hasCredential: (credentialId) => store.hasCredential(credentialId),
-        listCredentialIds: () => store.listCredentialIds(),
-      }),
-    `${name}: access policy provider`,
+    () => access.registerProvider({
+      id: name,
+      resolveToken: (candidate) => store.resolveToken(candidate),
+      getPolicy: (credentialId) => store.getPolicy(credentialId),
+      hasCredential: (credentialId) => store.hasCredential(credentialId),
+      listCredentialIds: () => store.listCredentialIds()
+    }),
+    `${name}: access policy provider`
   );
   const buildState = async () => {
     const [projects, modelGroups, networkUrls] = await Promise.all([
       access.listProjects(),
       access.listModels(),
-      access.getNetworkUrls().catch(() => []),
+      access.getNetworkUrls().catch(() => [])
     ]);
     return {
       keys: store.list(),
       projects,
       modelGroups,
       networkUrls,
-      configFile: store.keysPath,
+      configFile: store.keysPath
     };
   };
   ctx.effect(
-    () =>
-      ctx.webServer.register({
-        kind: "prefix",
-        path: ROUTE_PREFIX,
-        async handler(req, res) {
-          if (!access.authEnabled) {
-            writeJson(res, 409, {
-              error: {
-                code: "auth/disabled",
-                message: "Authentication must be enabled to manage scoped access keys.",
-              },
-            });
-            return;
-          }
-          const reqAuth = access.getRequestAuth(req);
-          if (!reqAuth || reqAuth.scope !== "full") {
-            writeJson(res, 403, {
-              error: {
-                code: "auth/forbidden",
-                message: "Primary access is required to manage scoped access keys.",
-              },
-            });
-            return;
-          }
-          const url = new URL(req.url ?? ROUTE_PREFIX, "http://localhost");
-          const subpath = url.pathname.slice(ROUTE_PREFIX.length) || "/";
-          const method = (req.method ?? "GET").toUpperCase();
-          try {
-            if (method === "GET" && (subpath === "/state" || subpath === "/")) {
-              writeJson(res, 200, await buildState());
-              return;
+    () => ctx.webServer.register({
+      kind: "prefix",
+      path: ROUTE_PREFIX,
+      async handler(req, res) {
+        if (!access.authEnabled) {
+          writeJson(res, 409, {
+            error: {
+              code: "auth/disabled",
+              message: "Authentication must be enabled to manage scoped access keys."
             }
-            if (method === "POST" && subpath === "/keys") {
+          });
+          return;
+        }
+        const reqAuth = access.getRequestAuth(req);
+        if (!reqAuth || reqAuth.scope !== "full") {
+          writeJson(res, 403, {
+            error: {
+              code: "auth/forbidden",
+              message: "Primary access is required to manage scoped access keys."
+            }
+          });
+          return;
+        }
+        const url = new URL(req.url ?? ROUTE_PREFIX, "http://localhost");
+        const subpath = url.pathname.slice(ROUTE_PREFIX.length) || "/";
+        const method = (req.method ?? "GET").toUpperCase();
+        try {
+          if (method === "GET" && (subpath === "/state" || subpath === "/")) {
+            writeJson(res, 200, await buildState());
+            return;
+          }
+          if (method === "POST" && subpath === "/keys") {
+            const body = await readJsonBody(req);
+            const key = store.create(body);
+            writeJson(res, 201, { key, state: await buildState() });
+            return;
+          }
+          const rotateMatch = /^\/keys\/([^/]+)\/rotate$/u.exec(subpath);
+          if (method === "POST" && rotateMatch?.[1]) {
+            const id = decodeURIComponent(rotateMatch[1]);
+            const key = store.rotate(id);
+            access.revokeCredential(key.credentialId);
+            writeJson(res, 200, { key, state: await buildState() });
+            return;
+          }
+          const keyMatch = /^\/keys\/([^/]+)$/u.exec(subpath);
+          if (keyMatch?.[1]) {
+            const id = decodeURIComponent(keyMatch[1]);
+            if (method === "PUT" || method === "PATCH") {
               const body = await readJsonBody(req);
-              const key = store.create(body);
-              writeJson(res, 201, { key, state: await buildState() });
-              return;
-            }
-            const rotateMatch = /^\/keys\/([^/]+)\/rotate$/u.exec(subpath);
-            if (method === "POST" && rotateMatch?.[1]) {
-              const id = decodeURIComponent(rotateMatch[1]);
-              const key = store.rotate(id);
+              const key = store.update(id, body);
               access.revokeCredential(key.credentialId);
               writeJson(res, 200, { key, state: await buildState() });
               return;
             }
-            const keyMatch = /^\/keys\/([^/]+)$/u.exec(subpath);
-            if (keyMatch?.[1]) {
-              const id = decodeURIComponent(keyMatch[1]);
-              if (method === "PUT" || method === "PATCH") {
-                const body = await readJsonBody(req);
-                const key = store.update(id, body);
-                access.revokeCredential(key.credentialId);
-                writeJson(res, 200, { key, state: await buildState() });
-                return;
-              }
-              if (method === "DELETE") {
-                const { credentialId } = store.remove(id);
-                access.revokeCredential(credentialId);
-                writeJson(res, 200, { deleted: true, state: await buildState() });
-                return;
-              }
+            if (method === "DELETE") {
+              const { credentialId } = store.remove(id);
+              access.revokeCredential(credentialId);
+              writeJson(res, 200, { deleted: true, state: await buildState() });
+              return;
             }
-            writeJson(res, 404, { error: { code: "not-found", message: "Route not found." } });
-          } catch (error) {
-            const message = error instanceof Error ? error.message : String(error);
-            const status = message.includes("not found") ? 404 : 400;
-            writeJson(res, status, { error: { code: "scoped-access/invalid", message } });
           }
-        },
-      }),
-    `${name}: management routes`,
+          writeJson(res, 404, { error: { code: "not-found", message: "Route not found." } });
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          const status = message.includes("not found") ? 404 : 400;
+          writeJson(res, status, { error: { code: "scoped-access/invalid", message } });
+        }
+      }
+    }),
+    `${name}: management routes`
   );
 }
-export { apply, inject, name };
+export {
+  apply,
+  inject,
+  name
+};

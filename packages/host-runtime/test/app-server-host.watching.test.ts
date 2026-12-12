@@ -97,9 +97,12 @@ describe("Background-aware delegation completion and watching indicators", () =>
       childSession.appendText("Build started in background; waiting for completion.");
       childSession.succeedTurn();
 
-      // Foreground wire status turns idle (so Send is never blocked), while watching shows BOTH
-      // the supervisor's outgoing watch AND the child's backgroundWork!
-      await fixture.collector.waitFor((message) => threadStatus(message, childId, "idle"));
+      // Foreground turn completes (while wire status stays active per upstream #2000 until the
+      // detached command finishes), and watching shows BOTH the supervisor's outgoing watch AND
+      // the child's backgroundWork!
+      await fixture.collector.waitFor((message) =>
+        turnEvent(message, "turn/completed", childTurnId),
+      );
       const watchingMid = await readWatching(fixture, 20);
       expect(watchingMid.threads[supervisorId]).toEqual({
         watchCount: 1,

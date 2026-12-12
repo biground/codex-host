@@ -2624,11 +2624,15 @@ export class AntigravitySession implements HarnessSession {
         accounting: new AbortController(),
         detachedToolCallIds: new Map(),
         emittedCompactions: new Set(),
+        replyItems: [],
+        openReplies: new Set(),
+        replyCursor: 0,
+        nativeReplyCursor: 0,
       };
       this.#active = turn;
       this.#emit({ type: "turn.autonomous.started", turnId, input: [] });
       this.#emit({ type: "turn.started", turnId });
-      await this.#runTurn(turn, command, false);
+      await this.#runTurn(turn, command);
     } finally {
       this.#recoveryChecking = false;
       if (this.#recovering) {

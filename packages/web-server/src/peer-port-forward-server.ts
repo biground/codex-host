@@ -272,8 +272,13 @@ export class PeerPortForwardServer {
       rejectUpgrade(socket, 401, "Unauthorized");
       return;
     }
-    const credential = auth.admitUpgrade(request, socket, true, true);
-    if (credential === undefined) return;
+    const upgradeAuth = auth.admitUpgrade(request, socket, true, true);
+    if (upgradeAuth === undefined) return;
+    if (upgradeAuth.scope === "scoped") {
+      upgradeAuth.release?.();
+      rejectUpgrade(socket, 403, "Forbidden");
+      return;
+    }
 
     const parsed = parseForwardTarget(request.url);
     if (!parsed.ok) {
@@ -286,7 +291,7 @@ export class PeerPortForwardServer {
       return;
     }
 
-    const releaseSlot = this.acquireSlot(credential);
+    const releaseSlot = this.acquireSlot(upgradeAuth.credential);
     if (releaseSlot === undefined) {
       rejectUpgrade(socket, 429, "Too Many Requests");
       return;

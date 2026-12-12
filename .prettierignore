@@ -24,6 +24,7 @@ apps/web-ui/packages/client/hmr/src/index.ts
 apps/web-ui/packages/client/hmr/tests/*.spec.ts
 # Imported browser build outputs and local diagnostics.
 apps/web-ui/**/lib/
+plugins/web-scoped-access/lib/
 # Generated VitePress outputs.
 apps/wiki/.vitepress/cache/
 apps/wiki/.vitepress/dist/
