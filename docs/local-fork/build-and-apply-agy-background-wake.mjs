@@ -16,10 +16,13 @@ import { pathToFileURL } from "node:url";
 
 const workspaceRoot = path.resolve(import.meta.dirname, "..");
 const repoRoot = path.join(workspaceRoot, "agy-background-wake");
-const stagingApp = path.join(workspaceRoot, ".work", "staging", "agy-background-wake-app");
+const stagingRoot = path.join(workspaceRoot, ".work", "staging");
+const stagingApp = path.join(stagingRoot, "agy-background-wake-app");
+const stagingScopedAccess = path.join(stagingRoot, "web-scoped-access");
+const scopedAccessSource = path.join(repoRoot, "plugins", "web-scoped-access");
 const liveApp =
   process.env.CODEXHOST_LIVE_APP_DIR ??
-  "C:\\Users\\cyt4b\\AppData\\Local\\nvm\\v22.22.2\\node_modules\\@codexhost\\cli\\node_modules\\@codexhost\\cli-win32-x64\\app";
+  "C:\\nvm4w\\nodejs\\node_modules\\@codexhost\\cli\\node_modules\\@codexhost\\cli-win32-x64\\app";
 const installRecordPath = path.join(workspaceRoot, ".work", "agy-background-wake-install.json");
 
 function sha256File(filePath) {
@@ -48,9 +51,11 @@ async function main() {
   }).trim();
 
   if (!applyOnly) {
-    console.log(`[1/5] Preparing clean staging directory: ${stagingApp}`);
+    console.log(`[1/6] Preparing clean staging directories: ${stagingApp}, ${stagingScopedAccess}`);
     rmSync(stagingApp, { recursive: true, force: true });
+    rmSync(stagingScopedAccess, { recursive: true, force: true });
     mkdirSync(stagingApp, { recursive: true });
+    mkdirSync(stagingScopedAccess, { recursive: true });
 
     const { buildReleaseHostBundle } = await import(
       pathToFileURL(path.join(repoRoot, "packages/host-runtime/scripts/build-release.mjs")).href
@@ -73,7 +78,7 @@ async function main() {
     const rootManifest = JSON.parse(readFileSync(path.join(repoRoot, "package.json"), "utf8"));
 
     console.log(
-      "[2/5] Building release Host, Plugins, Desktop Controller, Console Server & Renderer...",
+      "[2/6] Building release Host, Plugins, Desktop Controller, Console Server & Renderer...",
     );
     await writeDistributionMetadata(path.join(stagingApp, "codexhost-distribution.json"), {
       version: rootManifest.version,
@@ -107,7 +112,7 @@ async function main() {
     cpSync(prodRenderer, path.join(stagingApp, "renderer-extension.js"));
     cpSync(consoleRenderer, path.join(stagingApp, "console-web.js"));
 
-    console.log("[3/5] Building release Web UI + Web Server bundle...");
+    console.log("[3/6] Building release Web UI + Web Server bundle...");
     execFileSync(
       process.execPath,
       [
@@ -124,10 +129,25 @@ async function main() {
       { cwd: repoRoot, stdio: "inherit" },
     );
 
-    console.log("[4/5] Validating staged bundle layout...");
+    console.log("[4/6] Building standalone scoped-access Web extension...");
+    execFileSync(process.execPath, ["plugins/web-scoped-access/build.mjs"], {
+      cwd: repoRoot,
+      stdio: "inherit",
+    });
+    const scopedAccessPaths = ["package.json", "README.md", "assets", "locale", "lib"];
+    for (const rel of scopedAccessPaths) {
+      const source = path.join(scopedAccessSource, rel);
+      if (!existsSync(source)) {
+        throw new Error(`Missing built scoped-access extension file: ${rel}`);
+      }
+      cpSync(source, path.join(stagingScopedAccess, rel), { recursive: true });
+    }
+
+    console.log("[5/6] Validating staged bundle layout...");
     const requiredPaths = [
       "codexhost-distribution.json",
       "host-runtime.mjs",
+      "desktop-mcp-client.mjs",
       "desktop-controller.mjs",
       "console-server.mjs",
       "renderer-extension.js",
@@ -143,6 +163,14 @@ async function main() {
         throw new Error(`Missing required staged release file: ${rel}`);
       }
     }
+    for (const rel of ["package.json", "README.md", "lib/index.js", "lib/client.js"]) {
+      if (!existsSync(path.join(stagingScopedAccess, rel))) {
+        throw new Error(`Missing staged scoped-access extension file: ${rel}`);
+      }
+    }
+    console.log(
+      `Standalone scoped-access extension staged for manual install/verification (not auto-enabled): ${stagingScopedAccess}`,
+    );
   }
 
   if (stageOnly) {
@@ -150,7 +178,7 @@ async function main() {
     return;
   }
 
-  console.log(`[5/5] Applying staged bundles to live installation: ${liveApp}`);
+  console.log(`[6/6] Applying staged bundles to live installation: ${liveApp}`);
   if (!existsSync(liveApp)) {
     throw new Error(`Live CodexHost app directory not found: ${liveApp}`);
   }
@@ -158,6 +186,7 @@ async function main() {
   const topFiles = [
     "codexhost-distribution.json",
     "host-runtime.mjs",
+    "desktop-mcp-client.mjs",
     "desktop-controller.mjs",
     "console-server.mjs",
     "renderer-extension.js",
@@ -189,12 +218,14 @@ async function main() {
     try {
       cpSync(src, dst);
     } catch (error) {
-      if (rel.endsWith(".node") && existsSync(dst)) {
-        renameSync(dst, `${dst}.old-${Date.now()}`);
-        cpSync(src, dst);
-      } else {
-        throw error;
-      }
+      const isLockedWindowsNativeAddon =
+        process.platform === "win32" &&
+        rel.endsWith(".node") &&
+        existsSync(dst) &&
+        (error?.code === "EBUSY" || error?.code === "EPERM");
+      if (!isLockedWindowsNativeAddon) throw error;
+      renameSync(dst, `${dst}.old-${Date.now()}`);
+      cpSync(src, dst);
     }
   }
 
@@ -211,6 +242,7 @@ async function main() {
   const summaryFiles = [
     "codexhost-distribution.json",
     "host-runtime.mjs",
+    "desktop-mcp-client.mjs",
     "desktop-controller.mjs",
     "console-server.mjs",
     "renderer-extension.js",

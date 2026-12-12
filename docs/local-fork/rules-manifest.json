@@ -1,16 +1,16 @@
 {
   "branch": "fork/codex-biground-ver",
   "renamedFrom": "fork/agy-background-wake",
-  "upstreamBase": "v0.28.1",
-  "sourceCodeCommit": "14030cda9c10c0f4c97fc0a86e7e38681223854d",
-  "capturedAt": "2026-11-27T06:51:29.255Z",
+  "upstreamBase": "v0.43.1",
+  "sourceCodeCommit": "15eb2dc1a775d6b498d23b0b46e62b2a62153df1",
+  "capturedAt": "2026-12-12T02:13:44.030Z",
   "normalization": "UTF-8 without BOM; LF line endings; one terminal newline. Source hashes preserve original bytes.",
   "files": [
     {
       "path": "docs/local-fork/workspace-AGENTS.md",
-      "bytes": 12042,
-      "sha256": "ea5f17fb3d772230607ebc6dbb26a47d2b74f92440572932d8301e35ecce9d47",
-      "sourceSha256": "ea5f17fb3d772230607ebc6dbb26a47d2b74f92440572932d8301e35ecce9d47"
+      "bytes": 11508,
+      "sha256": "a2a2356581519df70c6f04fd05eb64bcdb65f0231799c7d46a6cb1a3d86b06cf",
+      "sourceSha256": "a2a2356581519df70c6f04fd05eb64bcdb65f0231799c7d46a6cb1a3d86b06cf"
     },
     {
       "path": "docs/local-fork/global-AGENTS.md",
@@ -20,9 +20,9 @@
     },
     {
       "path": "docs/local-fork/build-and-apply-agy-background-wake.mjs",
-      "bytes": 8433,
-      "sha256": "5ed83289fa5326a129f36bc51f01227abc1fae0062be14b545f992bc8725906b",
-      "sourceSha256": "5ed83289fa5326a129f36bc51f01227abc1fae0062be14b545f992bc8725906b"
+      "bytes": 9992,
+      "sha256": "c68ab856cc2ce2dc379d37b990e852f5b3eee05841b7665fb77889e4df1d3646",
+      "sourceSha256": "c68ab856cc2ce2dc379d37b990e852f5b3eee05841b7665fb77889e4df1d3646"
     },
     {
       "path": ".agents/skills/ponytail/SKILL.md",
@@ -96,5 +96,6 @@
       "sha256": "d76423ce3e78afe6d313d2de22517114d8220811e65263d4686c4d7fae825885",
       "sourceSha256": "d76423ce3e78afe6d313d2de22517114d8220811e65263d4686c4d7fae825885"
     }
-  ]
+  ],
+  "upstreamCommit": "291531f142d3f8281dd8bce4848b2f7234b0420b"
 }

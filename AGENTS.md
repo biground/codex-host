@@ -117,3 +117,9 @@ Load a skill only when its task occurs; read its `SKILL.md` before following it.
 - Pull requests should explain purpose, affected requirements, validation performed, and linked issues.
 - Any PR with visible UI changes (Web UI, Desktop shell, Android shell, Renderer extension, or Console UI) must include sanitized demo screenshots or short recordings showing key states (or before/after) in the PR description. Agents working on visible UI changes must capture and inspect rendered screenshots using [codexhost-isolated-testing](.agents/skills/codexhost-isolated-testing/SKILL.md) before handing off or opening the PR; if a change under UI paths has no visible change, state `No visual changes: <reason>` instead of attaching screenshots.
 - Never commit ignored reference repositories, secrets, logs, downloads, or local environment files.
+
+## Biground Personal Fork
+
+- The maintained personal branch is `fork/codex-biground-ver`, renamed from `fork/agy-background-wake`; its current upstream baseline is `v0.43.1` (`291531f142d3f8281dd8bce4848b2f7234b0420b`).
+- Before continuing fork maintenance, read [the continuation guide](docs/local-fork/README.md), [the workspace rules](docs/local-fork/workspace-AGENTS.md), and [the saved user rules](docs/local-fork/global-AGENTS.md). The workspace snapshot uses paths relative to the parent workspace; the guide explains how to restore that layout. Existing system, developer, and current user instructions retain their priority.
+- Keep upstream `main` and release tags free of personal changes. Preserve the upstream-replacement checks, isolated replay, validation, backup, and installation requirements in the workspace rules.

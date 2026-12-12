@@ -4,15 +4,18 @@
 
 ## 源码与规则范围
 
-上游基线为 `v0.28.1`（对应提交 `9d2151d12`），并预合入上游 `origin/main` 已合入的虚拟滚动防回弹修复 PR [#1288](https://github.com/BytePioneer-AI/codex-host/pull/1288)。原 PR [#1227](https://github.com/BytePioneer-AI/codex-host/pull/1227)（用量统计提速）等已由上游 `v0.28.0`/`v0.28.1` 原生合入，不再重复重放。分叉包含以下已提交实现：
+上游基线为 `v0.43.1`（`291531f142d3f8281dd8bce4848b2f7234b0420b`）。原 `v0.30.0` 本地独有的共享 Host 持久化定时调度器（`add99eb6c`）经确认不随主分叉继续重放，保留在本机备份分支 `backup/codex-biground-ver-v0.30.0-with-scheduler` 存底。
 
-| 提交说明 | 内容 |
-| --- | --- |
-| `fix(ui-chat)`（PR #1288） | 预合入上游 `origin/main` 修复长虚拟列表向下滚轮回弹与列表宽度重测（聊天虚拟滚动采用 `v0.28.1` 原生实现）。 |
-| `feat(antigravity)` | Antigravity 脱离后台任务跟踪、日志追加、自唤醒与恢复（兼容 `v0.28.1` 原生标题与冷读）。 |
-| `feat(watch)` | 防止后台任务未结清就结束委派；Web、Desktop 展示《监听中》。 |
-| `perf(ui-conversation)` | 缓存 `threadReferenceOf()` 标题归一化。 |
-| `feat(web)`（scoped-access） | 新增 `codexhostAccess` 次级远程访问权限策略扩展点与 `plugins/web-scoped-access` 插件，适配 `v0.28.1` WebRTC 侧栏浏览器、下载票据与远程 Peer 拦截。 |
+| 提交说明 | 定制能力 | v0.43.1 上游替代核查 |
+| --- | --- | --- |
+| `feat(antigravity)` + `fix(antigravity)` + `fix(fork)` | Antigravity 后台 `task-*` 跟踪、流式日志追加、动态唤醒续租与悬空结果幂等恢复 | 上游已有 `hasBackgroundWork()` 与 `detachedToolCallIds: Map`，但无 `background-tasks.ts` 的 `task-*` 日志追加与悬空恢复，继续保留；已对齐 `v0.43.1` 的 `ActiveTurn` 回复游标与 `#runTurn` 签名。 |
+| `feat(watch)` + `fix(fork)` | 防委派早退 & Web / Desktop《监听中》提示 | 上游 PR #2000 在 detached command 期间保持 wire status 为 `active`，但仍无 `codexhost/thread/watching/{read,updated}` 与双端《监听中》标识，继续保留并对齐 `renderComposerAgentControl(..., role, watching)` 签名。 |
+| `perf(ui-conversation)` | `threadReferenceOf()` 标题归一化缓存 | 上游 `v0.43.1` 仍未缓存，继续保留。 |
+| `feat(web)`（scoped-access）+ `fix(fork)` | `codexhostAccess` 次级远程访问权限策略扩展点与 `plugins/web-scoped-access` 独立 Web 扩展 | 上游无此扩展点；已适配 `v0.43.1` 的 `Lazy*` 组件、`StateVectorTracker`、`trust.isRelay(request)` 以及 `peer-port-forward-server.ts`（对 scoped key fail-closed 返回 403）。插件仅生成到独立 staging 目录，不自动启用。 |
+| `fix(web-ui)`（composer focus） | 切回焦点、handoff 与 subagent 视图时保留 Composer 焦点与光标 | 上游 `v0.43.1` 未合入，继续保留。 |
+| `fix(android)` + `feat(android)` + `feat(notifications)` + `fix(notifications)` | Android edge-to-edge 系统栏主题同步、原生任务通知（直连 + UnifiedPush）与屏蔽子代理通知设置 | 上游 `v0.43.1` 未合入，已适配 Relay v2 `createWebView` / `SessionClient` 与群聊 `roomId` 通知路由。 |
+| `chore(fork)`（H.D.D. rebrand） | Android / Desktop / Web PWA 图标与名称定制（H.D.D. SYSTEM / H.D.D） | 个人品牌定制，已适配 `v0.43.1` `create_main_window` 与 `tauri.conf.json` 版本号。 |
+| `feat(remote-peers)` + `fix(remote-peers)` | 远程 Peer 工作区右侧栏终端支持（含 DSH `/api/<method>` 路由改写） | 上游 `v0.43.1` 未合入，已复用上游 `ProxyHttpConnectAgent` 并结合 Relay v2 `scopeTerminalStoragePrefix`。 |
 
 换机维护所需的规则随本分支保存：
 
@@ -20,10 +23,8 @@
 - [工作区规则](workspace-AGENTS.md)：主分支保持纯净、活跃分叉注册表、升级重放步骤、验证命令与上游替代判定条件。这里保存的是父级工作区规则，表内路径以父级工作区为基准。
 - [用户全局规则快照](global-AGENTS.md)：用户级协作、模型路由、备份和 Git 约定。该快照含旧机项目路径与工具路径，新机器按实际目录调整；放在本目录不会自动替换新机器的用户级配置。
 - 仓库 `.agents/skills/` 中补存 `ponytail`、`grill-me`、`codexhost-delegation`、`test-driven-development`、`systematic-debugging`、`verification-before-completion`、`humanizer-zh` 及现存支持文件。它们用于保持上述规则引用的流程可读取。
-- [构建与应用脚本](build-and-apply-agy-background-wake.mjs)：恢复到父级 `.work/` 后使用，安装记录中的分支名已同步为 `fork/codex-biground-ver`。
-- [规则文件校验清单](rules-manifest.json)：记录上述规则、技能与脚本共 15 份文件的大小、保存文件 SHA-256 与原始源文件 SHA-256。为符合仓库约定，仅统一 UTF-8、LF 换行及文件末尾空行；规则正文已逐份核对一致。
-
-本次只推送这条主分叉。其他工作树和独立扩展没有合并进来。认证文件、私钥、真实会话、依赖目录、运行日志、安装目录和本机备份未打包；新机器需自行登录与安装依赖。
+- [构建与应用脚本](build-and-apply-agy-background-wake.mjs)：恢复到父级 `.work/` 后使用，已同步 `v0.43.1` 新增的 `desktop-mcp-client.mjs` 产物检查与复制，同时把可手动安装的预构建 `web-scoped-access` 扩展放到父级 `.work/staging/web-scoped-access/`（不复制进 `app/`、不自动启用）。
+- [规则文件校验清单](rules-manifest.json)：记录上述规则、技能与脚本共 15 份文件的大小与 SHA-256。文件按 UTF-8 无 BOM、LF 换行和一个末尾换行保存。
 
 ## 在另一台机器恢复
 
@@ -40,50 +41,32 @@ Copy-Item -LiteralPath agy-background-wake/docs/local-fork/workspace-AGENTS.md -
 Copy-Item -LiteralPath agy-background-wake/docs/local-fork/build-and-apply-agy-background-wake.mjs -Destination .work/build-and-apply-agy-background-wake.mjs
 ```
 
-恢复后的布局为：
-
-```text
-<工作区>/
-  AGENTS.md
-  .work/
-    build-and-apply-agy-background-wake.mjs
-  agy-background-wake/
-    AGENTS.md
-    .agents/skills/
-    docs/local-fork/
-    packages/
-    apps/
-```
-
-父级规则中 `codex-host/` 指的是原先独立的上游 checkout；仅维护本分叉时，直接使用 `agy-background-wake/AGENTS.md` 阅读同一套仓库约束即可。需要独立检查上游源码时，可另建 `codex-host/` checkout；不要将定制提交写入其 `main`。
-
-新会话从 `agy-background-wake/` 开始，先读取根 `AGENTS.md` 和本说明。用户全局规则需要成为新机器的全局默认时，先备份并合并新机器已有的 `~/.codex/AGENTS.md`，再按实际路径迁移快照内容。
-
 ## 构建、检查与应用
 
-使用 `package.json` 声明支持的 Node.js 版本及 `packageManager` 中的 npm 版本。安装锁定依赖并构建：
+使用 `package.json` 声明支持的 Node.js 版本。安装锁定依赖并构建检查：
 
 ```powershell
 Set-Location agy-background-wake
 npm.cmd ci
 npm.cmd run build:typescript
 npm.cmd run build:renderer
+node --max-old-space-size=4096 --import tsx apps/web-ui/scripts/build.ts
 npm.cmd run typecheck
 npm.cmd run lint
-node --import tsx --test packages/web-server/test/ch-watching.test.ts apps/web-ui/packages/client/ui-workspace/test/thread-tree.test.ts apps/web-ui/packages/client/ui-workspace/test/sidebar-window.test.ts
-npx.cmd vitest run --config tests/vitest.config.js packages/adapters/antigravity/test/background-tasks.test.ts packages/host-runtime/test/app-server-host.watching.test.ts packages/renderer-extension/test/renderer-watching.test.ts apps/web-ui/packages/client/ui-codexhost/test/session-watching.test.ts
+node plugins/web-scoped-access/build.mjs
+node --import tsx --test packages/web-server/test/ch-watching.test.ts packages/web-server/test/access-policy.test.ts packages/web-server/test/scoped-access-plugin.test.ts packages/web-server/test/push.test.ts packages/web-server/test/workspace-file-actions.test.ts packages/web-server/test/remote-peer-workspace-files.test.ts packages/web-server/test/remote-peer-terminals.test.ts packages/web-server/test/peer-port-forward*.test.ts packages/web-server/test/relay-authenticated-access.test.ts apps/web-ui/packages/client/ui-workspace/test/thread-tree.test.ts apps/web-ui/packages/client/ui-workspace/test/sidebar-window.test.ts
+npx.cmd vitest run --config tests/vitest.config.js packages/adapters/antigravity/test/background-tasks.test.ts packages/harness-broker/test/validation-background.test.ts packages/host-runtime/test/app-server-host.watching.test.ts packages/renderer-extension/test/renderer-watching.test.ts apps/web-ui/packages/client/ui-codexhost/test/session-watching.test.ts apps/web-ui/packages/client/ui-conversation/test/composer-focus-cursor.test.ts apps/web-ui/packages/client/ui-conversation/test/pending-draft.test.ts apps/web-ui/packages/client/ui-conversation/test/view-binding.test.ts apps/web-ui/packages/client/ui-subagent/test/subagent-sidebar-guard.test.ts tests/release/host-bundle.test.mjs
 Set-Location ..
 node .work/build-and-apply-agy-background-wake.mjs --stage-only
+Get-ChildItem .work/staging/web-scoped-access/lib/index.js, .work/staging/web-scoped-access/lib/client.js
 ```
 
-脚本目前构建 Windows x64 发布资源。默认安装路径来自旧机器；应用前必须将 `CODEXHOST_LIVE_APP_DIR` 设置为新机器核对过的 CodexHost `app` 绝对路径。先按工作区规则备份原始安装目录并记录 SHA-256，再在 Host 没有在途任务时应用：
+安装时先将全局 `@codexhost/cli` 升级到 `v0.43.1`（Windows 上若旧服务在运行需先确认空闲并 `codexhost stop` 释放原生 exe 锁），按工作区规则备份原版 `app/` 并记录 SHA-256，再执行覆盖并按需恢复服务：
 
 ```powershell
-# 将下列示例替换为已经核对的真实安装目录。
-$env:CODEXHOST_LIVE_APP_DIR = 'D:/actual/codexhost/app'
+$env:CODEXHOST_LIVE_APP_DIR = 'C:\nvm4w\nodejs\node_modules\@codexhost\cli\node_modules\@codexhost\cli-win32-x64\app'
 node .work/build-and-apply-agy-background-wake.mjs --apply-only
+codexhost host ensure
+codexhost web --background
+codexhost status
 ```
-
-`--stage-only` 只准备产物；`--apply-only` 会替换安装资源并校验 SHA-256，不创建原版备份，也不会自动重启 Host。应用后按需重启 Host 并重开 Desktop、刷新 Web。macOS、Linux 或非 x64 目标需先适配脚本的平台与资源检查，不能直接沿用此安装步骤。
-
-后续升级遵循[工作区规则](workspace-AGENTS.md)：先检查上游是否同时覆盖后台任务跟踪、防委派早退、双端监听提示和侧栏优化；仍有缺项时在独立分叉重放，并完成注册表要求的构建、检查和定向测试后再应用。相同基线仅改分支名和续接文档时无需重放源码。
